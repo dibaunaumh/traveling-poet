@@ -1529,6 +1529,24 @@ mark.marker.marker-sent {
   color: #2f2a1e;
 }
 
+/* A stop's name with Save and Not for me beside it. On a phone the space
+   beside the stamp is about as wide as the two buttons, which do not
+   shrink: the name was squeezed to one letter a line. The name keeps
+   9rem; when the buttons do not fit beside it they go below it. */
+.stop-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  column-gap: 0.5rem;
+}
+
+.stop-head .stop-name {
+  flex: 1 1 9rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* A stop the reader passed on (card-123): folded to its name and the way back */
 .stop-passed .stop-name {
   text-decoration: line-through;

@@ -386,7 +386,7 @@ defmodule TravelingPoetWeb.NotebookComponents do
           >
             <.place_stamp place={place} n={n} />
             <div class="stop-body">
-              <div class="flex items-start justify-between gap-2">
+              <div class="stop-head">
                 <div class="stop-name" dir="auto">{place.name}</div>
                 <GuideComponents.verdict_buttons
                   :if={@bookmarks}
@@ -749,7 +749,7 @@ defmodule TravelingPoetWeb.NotebookComponents do
           >
             <.find_stamp find={find} n={n} />
             <div class="stop-body">
-              <div class="flex items-start justify-between gap-2">
+              <div class="stop-head">
                 <div class="stop-name" dir="auto">
                   <a href={find.url} target="_blank" rel="noopener noreferrer nofollow">
                     {find.name}
