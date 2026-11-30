@@ -592,10 +592,6 @@ msgid "Trip itinerary"
 msgstr ""
 
 #, elixir-autogen, elixir-format
-msgid "Trip itinerary (used in Trip Scout mode)"
-msgstr ""
-
-#, elixir-autogen, elixir-format
 msgid "Trips"
 msgstr ""
 
@@ -949,4 +945,28 @@ msgstr ""
 
 #, elixir-autogen, elixir-format
 msgid "Send feedback"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "%{poet} sets out for %{place} on the next page."
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Add to itinerary"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Go there next"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Go there next: %{poet} travels there on the next page and wanders on from there. Add to itinerary: kept for Trip Scout mode."
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Send %{poet} somewhere"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "sent by you"
 msgstr ""

@@ -726,7 +726,7 @@ defmodule TravelingPoetWeb.SettingsLive do
         {:noreply, socket}
 
       q ->
-        case TravelingPoet.Geocoder.Limiter.search(q) do
+        case TravelingPoet.Geocoder.Destinations.search(q) do
           {:ok, results} ->
             {:noreply,
              socket
@@ -758,6 +758,32 @@ defmodule TravelingPoetWeb.SettingsLive do
        |> assign(:stops, Poets.list_stops(socket.assigns.poet.id))
        |> assign(:stop_results, [])
        |> assign(:stop_query, "")}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  # A wanderer's "Go there next": the poet sets out for it on its next page
+  # (the itinerary below is only for Trip Scout, which a wanderer never reads).
+  @impl true
+  def handle_event("send_stop", %{"idx" => idx}, socket) do
+    poet = socket.assigns.poet
+
+    with result when not is_nil(result) <-
+           Enum.at(socket.assigns.stop_results, String.to_integer(idx)),
+         {:ok, stop} <- Poets.send_to(poet.id, result) do
+      {:noreply,
+       socket
+       |> assign(:stops, Poets.list_stops(poet.id))
+       |> assign(:stop_results, [])
+       |> assign(:stop_query, "")
+       |> put_flash(
+         :info,
+         dgettext("settings", "%{poet} sets out for %{place} on the next page.",
+           poet: poet.name,
+           place: TravelingPoet.NearHome.Away.short_name(stop.place_name)
+         )
+       )}
     else
       _ -> {:noreply, socket}
     end
@@ -1678,11 +1704,21 @@ defmodule TravelingPoetWeb.SettingsLive do
                 )}
               </p>
 
-              <h3 class="text-sm font-medium mb-2">
-                {if Poet.mode(@poet) != "scout",
-                  do: dgettext("settings", "Trip itinerary (used in Trip Scout mode)"),
-                  else: dgettext("settings", "Trip itinerary")}
+              <h3 :if={Poet.mode(@poet) == "scout"} class="text-sm font-medium mb-2">
+                {dgettext("settings", "Trip itinerary")}
               </h3>
+              <div :if={Poet.mode(@poet) != "scout"} class="mb-2" id="send-poet">
+                <h3 class="text-sm font-medium">
+                  {dgettext("settings", "Send %{poet} somewhere", poet: @poet.name)}
+                </h3>
+                <p class="text-xs opacity-60">
+                  {dgettext(
+                    "settings",
+                    "Go there next: %{poet} travels there on the next page and wanders on from there. Add to itinerary: kept for Trip Scout mode.",
+                    poet: @poet.name
+                  )}
+                </p>
+              </div>
               <form phx-submit="search_stop" class="flex gap-2 mb-2">
                 <input
                   type="text"
@@ -1694,7 +1730,10 @@ defmodule TravelingPoetWeb.SettingsLive do
                 <button type="submit" class="btn btn-sm">{dgettext("settings", "Search")}</button>
               </form>
               <p :if={@stop_error} class="text-error text-xs mb-2">{@stop_error}</p>
-              <div :if={@stop_results != []} class="space-y-1 mb-2">
+              <div
+                :if={@stop_results != [] and Poet.mode(@poet) == "scout"}
+                class="space-y-1 mb-2"
+              >
                 <button
                   :for={{result, idx} <- Enum.with_index(@stop_results)}
                   phx-click="add_stop"
@@ -1704,6 +1743,36 @@ defmodule TravelingPoetWeb.SettingsLive do
                   + {result.place_name}
                 </button>
               </div>
+              <ul
+                :if={@stop_results != [] and Poet.mode(@poet) != "scout"}
+                class="space-y-1 mb-2"
+                id="send-results"
+              >
+                <li
+                  :for={{result, idx} <- Enum.with_index(@stop_results)}
+                  class="flex flex-wrap items-center gap-2 text-sm p-2 rounded-lg border border-base-300"
+                >
+                  <span class="flex-1 min-w-0" style="overflow-wrap: anywhere">
+                    {result.place_name}
+                  </span>
+                  <button
+                    phx-click="send_stop"
+                    phx-value-idx={idx}
+                    class="btn btn-primary btn-xs"
+                    id={"send-stop-#{idx}"}
+                  >
+                    {dgettext("settings", "Go there next")}
+                  </button>
+                  <button
+                    phx-click="add_stop"
+                    phx-value-idx={idx}
+                    class="btn btn-ghost btn-xs"
+                    id={"add-stop-#{idx}"}
+                  >
+                    {dgettext("settings", "Add to itinerary")}
+                  </button>
+                </li>
+              </ul>
               <ol :if={@stops != []} class="space-y-1 mb-2">
                 <li
                   :for={stop <- @stops}
@@ -1714,6 +1783,9 @@ defmodule TravelingPoetWeb.SettingsLive do
                     {stop.place_name}
                     <span :if={stop.source == "chat"} class="badge badge-ghost badge-xs ms-1">
                       {dgettext("settings", "asked in chat")}
+                    </span>
+                    <span :if={stop.source == "sent"} class="badge badge-ghost badge-xs ms-1">
+                      {dgettext("settings", "sent by you")}
                     </span>
                     <span :if={stop.source == "trip"} class="badge badge-ghost badge-xs ms-1">
                       {dgettext("settings", "for your trip")}

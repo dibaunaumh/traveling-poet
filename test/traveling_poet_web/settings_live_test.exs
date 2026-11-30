@@ -41,6 +41,72 @@ defmodule TravelingPoetWeb.SettingsLiveTest do
     assert render(view) =~ "Purchase"
   end
 
+  describe "Journey: where the poet goes" do
+    setup do
+      Application.put_env(:traveling_poet, :destination_search, fn _q ->
+        {:ok,
+         [
+           %{
+             place_name: "Kyoto, Kyoto Prefecture, Japan",
+             kind: "city",
+             city: "Kyoto",
+             lat: 35.01,
+             lng: 135.77,
+             country_code: "JP"
+           }
+         ]}
+      end)
+
+      on_exit(fn -> Application.delete_env(:traveling_poet, :destination_search) end)
+      :ok
+    end
+
+    test "a wanderer can send the poet somewhere next", %{conn: conn} do
+      user = user_fixture(%{onboarding_completed: true})
+      poet = poet_fixture(user, %{name: "Tal"})
+
+      {:ok, view, _html} = live(sign_in(conn, user), ~p"/settings")
+      assert has_element?(view, "#send-poet", "Send Tal somewhere")
+
+      view |> form("#journey form", %{"query" => "Kyoto"}) |> render_submit()
+      html = view |> element("#send-stop-0") |> render_click()
+
+      assert html =~ "Tal sets out for Kyoto on the next page."
+      assert html =~ "sent by you"
+
+      assert [%{source: "sent", place_name: "Kyoto, Kyoto Prefecture, Japan"}] =
+               TravelingPoet.Poets.list_stops(poet.id)
+
+      assert %{travel_today: true, destination: %{place_name: "Kyoto" <> _}} =
+               TravelingPoet.Poets.travel_plan(poet)
+    end
+
+    test "a wanderer can still prepare a Trip Scout itinerary", %{conn: conn} do
+      user = user_fixture(%{onboarding_completed: true})
+      poet = poet_fixture(user)
+
+      {:ok, view, _html} = live(sign_in(conn, user), ~p"/settings")
+      view |> form("#journey form", %{"query" => "Kyoto"}) |> render_submit()
+      view |> element("#add-stop-0") |> render_click()
+
+      assert [%{source: "settings"}] = TravelingPoet.Poets.list_stops(poet.id)
+      assert %{destination: nil} = TravelingPoet.Poets.travel_plan(poet)
+    end
+
+    test "a scout adds to the itinerary, with no send button", %{conn: conn} do
+      user = user_fixture(%{onboarding_completed: true})
+      poet = poet_fixture(user, %{settings: %{"mode" => "scout"}})
+
+      {:ok, view, _html} = live(sign_in(conn, user), ~p"/settings")
+      refute has_element?(view, "#send-poet")
+      view |> form("#journey form", %{"query" => "Kyoto"}) |> render_submit()
+      refute has_element?(view, "#send-stop-0")
+      view |> element("button[phx-click=add_stop]") |> render_click()
+
+      assert [%{source: "settings"}] = TravelingPoet.Poets.list_stops(poet.id)
+    end
+  end
+
   describe "a composed book edition" do
     alias TravelingPoet.{Books, Journal}
     alias TravelingPoet.Books.Composer

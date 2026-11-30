@@ -592,10 +592,6 @@ msgid "Trip itinerary"
 msgstr "מסלול הטיול"
 
 #, elixir-autogen, elixir-format
-msgid "Trip itinerary (used in Trip Scout mode)"
-msgstr "מסלול הטיול (במצב סייר מסלול)"
-
-#, elixir-autogen, elixir-format
 msgid "Trips"
 msgstr "טיולים"
 
@@ -950,3 +946,27 @@ msgstr "מישהו קרוב"
 #, elixir-autogen, elixir-format
 msgid "Send feedback"
 msgstr "שליחת משוב"
+
+#, elixir-autogen, elixir-format
+msgid "%{poet} sets out for %{place} on the next page."
+msgstr "בעמוד הבא הדרך של %{poet} מובילה אל %{place}."
+
+#, elixir-autogen, elixir-format
+msgid "Add to itinerary"
+msgstr "להוספה למסלול"
+
+#, elixir-autogen, elixir-format
+msgid "Go there next"
+msgstr "לשלוח לשם"
+
+#, elixir-autogen, elixir-format
+msgid "Go there next: %{poet} travels there on the next page and wanders on from there. Add to itinerary: kept for Trip Scout mode."
+msgstr "לשלוח לשם: בעמוד הבא הדרך של %{poet} מובילה לשם, ומשם ממשיכים לנדוד. להוספה למסלול: נשמר למצב סייר מסלול."
+
+#, elixir-autogen, elixir-format
+msgid "Send %{poet} somewhere"
+msgstr "לשלוח את %{poet} למקום אחר"
+
+#, elixir-autogen, elixir-format
+msgid "sent by you"
+msgstr "שלחתם לשם"
