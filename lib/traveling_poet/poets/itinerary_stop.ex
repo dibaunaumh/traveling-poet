@@ -11,7 +11,10 @@ defmodule TravelingPoet.Poets.ItineraryStop do
   # "settings": typed into the itinerary by the user. "chat": a detour the poet
   # added because the companion asked for it in conversation. "trip": a
   # destination of a trip the companion asked the poet to scout (`trip_id`).
-  @sources ~w(settings chat trip)
+  # "sent": a place the companion sent the poet to with "Go there next" in
+  # Settings (`Poets.send_to/2`); goes next, like a chat detour.
+  @sources ~w(settings chat trip sent)
+  @requested_sources ~w(chat sent)
 
   schema "itinerary_stops" do
     field :position, :integer
@@ -29,6 +32,9 @@ defmodule TravelingPoet.Poets.ItineraryStop do
   end
 
   def sources, do: @sources
+
+  @doc "Sources of a stop the companion asked for: the poet goes there next, in any mode."
+  def requested_sources, do: @requested_sources
 
   @doc false
   def changeset(stop, attrs) do

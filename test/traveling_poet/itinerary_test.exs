@@ -105,6 +105,29 @@ defmodule TravelingPoet.ItineraryTest do
     assert %{travel_today: true, destination: %{place_name: "Aveiro"}} = Poets.travel_plan(poet)
   end
 
+  # A reader added Kyoto in Settings (2026-11-28) and the wanderer stayed in
+  # California: Settings offered a wanderer only the Trip Scout itinerary.
+  test "a wanderer sent somewhere from Settings goes there next, mid-stay" do
+    user = user_fixture()
+    poet = poet_fixture(user, %{arrived_at: DateTime.utc_now()})
+
+    {:ok, _} = Poets.add_stop(poet.id, %{place_name: "Porto", lat: 41.15, lng: -8.61})
+    assert %{travel_today: false, destination: nil} = Poets.travel_plan(poet)
+
+    {:ok, kyoto} =
+      Poets.send_to(poet.id, %{place_name: "Kyoto, Japan", lat: 35.01, lng: 135.77, kind: "city"})
+
+    assert kyoto.source == "sent"
+
+    assert %{travel_today: true, destination: %{place_name: "Kyoto, Japan", source: "sent"}} =
+             plan = Poets.travel_plan(poet)
+
+    assert plan.reason =~ "sent you here from Settings"
+
+    {:ok, _} = Poets.mark_stop_visited(poet.id, kyoto.id)
+    assert %{destination: nil} = Poets.travel_plan(poet)
+  end
+
   describe "a scout's starting stop" do
     defp scout_at(place, lat, lng, arrived_days_ago) do
       at =

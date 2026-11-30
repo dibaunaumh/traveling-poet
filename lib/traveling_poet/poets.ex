@@ -240,6 +240,22 @@ defmodule TravelingPoet.Poets do
 
   ## Route requests from chat
 
+  @doc """
+  Sends the poet to `attrs`' place on its next page, from Settings: a stop
+  ahead of the rest, gone to however long the poet has stayed where it is,
+  as a chat request is. A wanderer then wanders on from there.
+
+  Settings used to offer a wanderer only the Trip Scout itinerary, which a
+  wanderer never reads: a reader added Kyoto there (2026-11-28) and the
+  poet stayed in California.
+  """
+  def send_to(poet_id, attrs) do
+    insert_stop_next(
+      poet_id,
+      attrs |> Map.new(fn {k, v} -> {to_string(k), v} end) |> Map.put("source", "sent")
+    )
+  end
+
   @max_hold_days 30
 
   @doc """
@@ -317,8 +333,8 @@ defmodule TravelingPoet.Poets do
 
   Returns `%{travel_today, reason, destination, days_here, stay_duration_days,
   hold_until}`. `destination` is the next pending stop (scout mode), or a
-  stop the companion asked for in chat (either mode); nil means the wanderer
-  picks somewhere itself.
+  stop the companion asked for in chat or sent the poet to from Settings
+  (either mode); nil means the wanderer picks somewhere itself.
   """
   def travel_plan(%Poet{} = poet, today \\ Date.utc_today()) do
     days_here = days_here(poet, today)
@@ -353,6 +369,14 @@ defmodule TravelingPoet.Poets do
 
         next && next.source == "chat" ->
           decide(base, true, "your companion asked for this stop in chat; go there today")
+
+        next && next.source == "sent" ->
+          decide(
+            base,
+            true,
+            "your companion sent you here from Settings; go there today, " <>
+              "however far, then wander on from there"
+          )
 
         # The trip's day has come and the poet is not on its route yet: set
         # out now, whatever the stay count says.
@@ -565,10 +589,11 @@ defmodule TravelingPoet.Poets do
   end
 
   # A wandering poet ignores the Settings itinerary (it is for a future scout
-  # trip) but does go where the companion sent it in chat.
+  # trip) but does go where the companion sent it: in chat, or with "Go
+  # there next" in Settings.
   defp next_requested_stop(poet_id) do
     ItineraryStop
-    |> where(poet_id: ^poet_id, source: "chat")
+    |> where([s], s.poet_id == ^poet_id and s.source in ^ItineraryStop.requested_sources())
     |> where([s], is_nil(s.visited_at))
     |> order_by(asc: :position)
     |> limit(1)
