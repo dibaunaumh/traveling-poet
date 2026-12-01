@@ -1005,7 +1005,7 @@ defmodule TravelingPoetWeb.NotebookComponents do
         <span class="section-icon">{section_icon(@section.kind)}</span> {@section.title}
       </h3>
       <div class={["prose prose-sm max-w-none", @clamp && "spread-clamp"]}>
-        {raw_markdown(@section.body, @spot_media, @links)}
+        {raw_markdown(@section.body, @spot_media, @links, hard_breaks: @section.kind == "poem")}
       </div>
       <%!-- every drawing cites what it was drawn from, the small ones too:
             the drawing links to its reference, and this line names them.
@@ -1067,12 +1067,18 @@ defmodule TravelingPoetWeb.NotebookComponents do
   which would be a photo found online, collapses to its alt text. That keeps
   the "never embed photos you find online" rule in `priv/data/AGENTS.md`
   enforced here rather than only in the prompt.
+
+  `hard_breaks: true` keeps every line break, for a poem: markdown folds a
+  single one into a space, and until 2026-12-01 the notebook ran nearly
+  every poem's lines together (the book and the email keep theirs in CSS).
+  The newline stays in the HTML after each `<br>`, so the page's text, which
+  the feedback markers' offsets count, is the same either way.
   """
-  def raw_markdown(text, allowed_media_ids \\ [], place_links \\ [])
+  def raw_markdown(text, allowed_media_ids \\ [], place_links \\ [], opts \\ [])
 
-  def raw_markdown(nil, _allowed, _links), do: ""
+  def raw_markdown(nil, _allowed, _links, _opts), do: ""
 
-  def raw_markdown(text, allowed_media, place_links) do
+  def raw_markdown(text, allowed_media, place_links, opts) do
     # a map of id => media lets the drawing link to what it was drawn from;
     # a bare list of ids only lets it through
     allowed =
@@ -1084,7 +1090,11 @@ defmodule TravelingPoetWeb.NotebookComponents do
     with {:ok, doc} <- MDEx.parse_document(text),
          doc = MDEx.traverse_and_update(doc, &own_images_only(&1, allowed)),
          doc = %{doc | nodes: link_places(doc.nodes, place_links)},
-         {:ok, html} <- MDEx.to_html(doc, sanitize: MDEx.Document.default_sanitize_options()) do
+         {:ok, html} <-
+           MDEx.to_html(doc,
+             render: [hardbreaks: Keyword.get(opts, :hard_breaks, false)],
+             sanitize: MDEx.Document.default_sanitize_options()
+           ) do
       Phoenix.HTML.raw(mark_lone_drawings(html))
     else
       _ -> text
