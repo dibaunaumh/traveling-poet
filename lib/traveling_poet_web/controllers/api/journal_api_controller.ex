@@ -194,7 +194,12 @@ defmodule TravelingPoetWeb.Api.JournalApiController do
         |> json(%{error: "no entry for #{date_str}; call journal_upsert_entry first"})
 
       entry ->
-        {sections, empty} = drop_empty_sections(sections)
+        # Before anything reads the words: an escaped break runs into a link
+        # before it, and the guard compares bodies with the stored ones.
+        {sections, empty} =
+          sections
+          |> TravelingPoet.Journal.LineBreaks.unescape_sections()
+          |> drop_empty_sections()
 
         {sections, refused_tips, tip_ids} =
           TravelingPoet.LocalVoices.prepare_sections(poet, sections, entry.id)
