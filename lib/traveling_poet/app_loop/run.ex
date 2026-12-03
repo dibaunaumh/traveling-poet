@@ -10,12 +10,12 @@ defmodule TravelingPoet.AppLoop.Run do
     field :entry_date, :date
     field :mode, :string, default: "shadow"
     field :model, :string
-    # published | unpublished | error | limit | no_input
+    # published | unpublished | error | limit | no_input | crashed
     field :status, :string
     field :error, :string
     # title, teaser, sections, places, finds, quiz, media, actions
     field :page, :map
-    # %{"items" => [%{"tool", "status", "ms", "error"}]}
+    # %{"items" => [%{"tool", "status", "ms", "error"}], "version" => n, "nudges" => n}
     field :steps, :map
     field :model_calls, :integer, default: 0
     field :tool_calls, :integer, default: 0

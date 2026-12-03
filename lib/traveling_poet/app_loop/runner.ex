@@ -21,6 +21,16 @@ defmodule TravelingPoet.AppLoop.Runner do
     * **Limits.** At most `:max_model_calls` replies (default 60) and a
       deadline (default 15 minutes); one result is capped so a long page
       cannot crowd the run out.
+    * **Not stopping early.** A reply with no tool call ends a run only once
+      the page is published. Before that the loop answers with an app note
+      to carry on, up to `:nudges` times (default 2): shadow run 6 (Nam
+      2026-11-20) narrated its plan in prose and was ended with no page,
+      where OpenClaw would have kept the turn going.
+    * **Excursion days.** The system prompt gets `@excursion_note`: in the
+      2026-11 blind test (evt-597) the loop wrote excursion days as
+      conference programmes (sessions, times, stage numbers) and lost all
+      three of Nam's to the sprite, which built each around one idea and one
+      person.
 
   The run's inputs are a map: `user` and `poet` (whose endpoints the reads
   go to), `model`, `system`, `trigger`, `entry_date`, `context` (a frozen
@@ -35,6 +45,23 @@ defmodule TravelingPoet.AppLoop.Runner do
 
   @api_url "https://openrouter.ai/api/v1/chat/completions"
   @result_cap 30_000
+
+  @nudge """
+  (App note) Today's page is not published yet. Carry on with your tools \
+  until journal_publish has gone out; write prose only into the page itself.\
+  """
+
+  @excursion_note """
+  # Today is an excursion day
+
+  Build the page around one idea and the people in it. Of everything you \
+  found, choose the one thing that matters most and make it concrete: one \
+  person, one object, one scene the reader can see. Name at most three \
+  talks, works or sessions, and leave out timetables (days, hours, rooms, \
+  stage numbers) unless your companion could still go. A page is not a \
+  programme. Keep your own voice and your journey in it: where you are \
+  sitting today, what this reminds you of from earlier days.\
+  """
 
   @doc """
   Runs one day. Returns a summary map: `status` ("published", "unpublished",
@@ -55,6 +82,7 @@ defmodule TravelingPoet.AppLoop.Runner do
       ],
       steps: [],
       model_calls: 0,
+      nudges: 0,
       malformed: 0,
       tokens_in: 0,
       tokens_out: 0,
@@ -70,10 +98,9 @@ defmodule TravelingPoet.AppLoop.Runner do
   # The workspace files first: they are the same every day, so a provider
   # that caches prompt prefixes reuses them; the memory changes daily.
   defp system_prompt(inputs) do
-    case inputs[:memory] do
-      memory when is_binary(memory) and memory != "" -> inputs.system <> "\n\n" <> memory
-      _ -> inputs.system
-    end
+    [inputs.system, inputs[:memory], if(inputs[:day] == "excursion", do: @excursion_note)]
+    |> Enum.filter(&(is_binary(&1) and &1 != ""))
+    |> Enum.join("\n\n")
   end
 
   defp loop(state) do
@@ -91,10 +118,21 @@ defmodule TravelingPoet.AppLoop.Runner do
             calls = msg["tool_calls"] || []
             state = %{state | messages: state.messages ++ [assistant_message(msg)]}
 
-            if calls == [] do
-              %{state | final_text: msg["content"]}
-            else
-              calls |> Enum.reduce(state, &run_call/2) |> loop()
+            cond do
+              calls == [] and not Draft.published?(state.draft) and
+                  state.nudges < Keyword.get(state.opts, :nudges, 2) ->
+                %{
+                  state
+                  | nudges: state.nudges + 1,
+                    messages: state.messages ++ [%{role: "user", content: @nudge}]
+                }
+                |> loop()
+
+              calls == [] ->
+                %{state | final_text: msg["content"]}
+
+              true ->
+                calls |> Enum.reduce(state, &run_call/2) |> loop()
             end
 
           {:error, reason} ->
@@ -359,6 +397,7 @@ defmodule TravelingPoet.AppLoop.Runner do
       draft: state.draft,
       steps: state.steps,
       model_calls: state.model_calls,
+      nudges: state.nudges,
       tool_calls: length(state.steps),
       malformed_calls: state.malformed,
       tool_errors: Enum.count(state.steps, &(&1["status"] >= 400)),
