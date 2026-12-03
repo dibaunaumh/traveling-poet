@@ -51,7 +51,8 @@ defmodule TravelingPoet.AppLoop.Draft do
   """
   def apply(draft, "journal_upsert_entry", args) do
     with :ok <- same_day(draft, args["entry_date"]) do
-      entry = Map.merge(draft.entry || %{}, Map.drop(args, ["entry_date"]))
+      fields = args |> Map.drop(["entry_date"]) |> clean(~w(title teaser))
+      entry = Map.merge(draft.entry || %{}, fields)
 
       {200,
        %{
@@ -72,6 +73,7 @@ defmodule TravelingPoet.AppLoop.Draft do
          :ok <- entry_exists(draft),
          :ok <- live_links(sections) do
       {kept, empty} = Enum.split_with(sections, &worded_or_drawing?/1)
+      kept = Enum.map(kept, &clean(&1, ["title"]))
 
       reply =
         %{"ok" => true, "section_count" => length(kept)}
@@ -231,6 +233,19 @@ defmodule TravelingPoet.AppLoop.Draft do
     do: {:error, %{"error" => "no entry for #{d}; call journal_upsert_entry first"}}
 
   defp entry_exists(_draft), do: :ok
+
+  # A "null" title is blanked as the endpoint blanks it (`Journal.Blank`),
+  # so a shadow page is graded as it would have been published: Beatrix's
+  # 2026-11-24 shadow page showed a heading reading "null".
+  defp clean(map, keys) when is_map(map) do
+    Enum.reduce(keys, map, fn key, acc ->
+      if Map.has_key?(acc, key),
+        do: Map.put(acc, key, TravelingPoet.Journal.Blank.clean(acc[key])),
+        else: acc
+    end)
+  end
+
+  defp clean(other, _keys), do: other
 
   defp worded_or_drawing?(s) when is_map(s) do
     (is_binary(s["body"]) and String.trim(s["body"]) != "") or

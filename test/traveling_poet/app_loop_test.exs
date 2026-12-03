@@ -119,6 +119,27 @@ defmodule TravelingPoet.AppLoopTest do
       assert Draft.missing(%{q | entry: %{}}) == ["title", "quiz"]
     end
 
+    test "a \"null\" title is blanked, as the endpoint blanks it" do
+      d = Draft.new(@date, "stay")
+
+      {200, _, d} =
+        Draft.apply(d, "journal_upsert_entry", %{
+          "entry_date" => "2026-11-18",
+          "title" => "Two keys",
+          "teaser" => "null"
+        })
+
+      {200, _, d} =
+        Draft.apply(d, "journal_put_sections", %{
+          "entry_date" => "2026-11-18",
+          "sections" => [%{"kind" => "description", "title" => "null", "body" => "Words."}]
+        })
+
+      assert d.entry["title"] == "Two keys"
+      assert d.entry["teaser"] == nil
+      assert [%{"title" => nil, "body" => "Words."}] = d.sections
+    end
+
     test "a write for another day is refused, never let through" do
       d = Draft.new(@date, "stay")
 
@@ -278,6 +299,61 @@ defmodule TravelingPoet.AppLoopTest do
       assert URI.decode_www_form(query) =~ "Finnieston Crane"
     end
 
+    test "a reply in prose before the page is out gets an app note to carry on" do
+      user = agent_user_fixture()
+      poet = poet_fixture(user)
+
+      agent =
+        script_model([
+          %{"content" => "First I will look at the tower, then write about the bees."},
+          tools([
+            call("u", "journal_upsert_entry", %{"entry_date" => "2026-11-18", "title" => "Bees"})
+          ]),
+          tools([call("p", "journal_publish", %{"entry_date" => "2026-11-18"})]),
+          %{"content" => "Published."}
+        ])
+
+      result = Runner.run(inputs(user, poet), shadow: true)
+
+      assert result.status == "published"
+      assert result.nudges == 1
+      assert result.final_text == "Published."
+
+      {_, requests} = Agent.get(agent, & &1)
+      second = Enum.at(requests, 1)["messages"]
+
+      assert %{"role" => "user", "content" => "(App note) Today's page is not published" <> _} =
+               List.last(second)
+    end
+
+    test "a model that keeps talking without publishing is left after two notes" do
+      user = agent_user_fixture()
+      poet = poet_fixture(user)
+      script_model(List.duplicate(%{"content" => "Thinking about bees."}, 3))
+
+      result = Runner.run(inputs(user, poet), shadow: true)
+      assert result.status == "unpublished"
+      assert result.nudges == 2
+      assert result.model_calls == 3
+    end
+
+    test "an excursion day's prompt asks for one idea and the people in it" do
+      user = agent_user_fixture()
+      poet = poet_fixture(user)
+
+      first_system = fn day ->
+        agent = script_model([%{"content" => "x"}])
+        Runner.run(%{inputs(user, poet) | day: day}, shadow: true, nudges: 0)
+        {_, [first]} = Agent.get(agent, & &1)
+        hd(first["messages"])["content"]
+      end
+
+      excursion = first_system.("excursion")
+      assert excursion =~ "# Today is an excursion day"
+      assert excursion =~ "A page is not a programme."
+      refute first_system.("stay") =~ "excursion day"
+    end
+
     test "a model that never stops is cut off" do
       user = agent_user_fixture()
       poet = poet_fixture(user)
@@ -329,11 +405,26 @@ defmodule TravelingPoet.AppLoopTest do
       assert run.malformed_calls == 1
       assert run.page["title"] == "Bees in the tower"
       assert length(run.steps["items"]) == 9
+      assert run.steps["version"] == Shadow.version()
+      assert run.steps["nudges"] == 0
       assert [%Run{}] = Shadow.runs(poet.id)
 
       # no day to replay
       assert {:ok, %Run{status: "no_input"}} =
                Shadow.run(poet.id, ~D[2026-11-19], sprite_run: sprite_run)
+    end
+
+    test "a run that crashes is kept as a crashed row, not lost with its task" do
+      poet = poet_fixture(agent_user_fixture(), %{settings: %{"app_loop" => "shadow"}})
+
+      assert {:ok, %Run{status: "crashed", error: error, steps: steps}} =
+               Shadow.run_safely(poet.id, @date,
+                 sprite_run: %{"runs" => "garbled", "files" => %{}}
+               )
+
+      assert error =~ "Protocol.UndefinedError"
+      assert steps["version"] == Shadow.version()
+      assert [%Run{status: "crashed"}] = Shadow.runs(poet.id)
     end
 
     test "a poet not in shadow mode is left alone" do
@@ -448,7 +539,7 @@ defmodule TravelingPoet.AppLoopTest do
         ])
 
       inputs = Map.put(inputs(user, poet), :memory, "# Your memory\nYesterday: tiles.")
-      result = Runner.run(inputs, shadow: true)
+      result = Runner.run(inputs, shadow: true, nudges: 0)
 
       {_, [first | _] = requests} = Agent.get(agent, & &1)
       [system | _] = first["messages"]
@@ -476,6 +567,86 @@ defmodule TravelingPoet.AppLoopTest do
       # the other poet's notebook is untouched
       assert [%{body: "Someone else's note."}] =
                TravelingPoet.AppLoop.Memory.notes(other.id, Date.add(@date, 1))
+    end
+
+    test "the companion's marks and favourite pages reach back past the recent week" do
+      user = agent_user_fixture()
+      poet = poet_fixture(user)
+      stranger = agent_user_fixture()
+
+      [first, second, third | _] =
+        for day <- 1..10 do
+          page_on(poet, Date.new!(2026, 11, day), "Page #{day}", "Words of day #{day}.")
+        end
+
+      {:ok, _} =
+        Journal.replace_sections(first, [
+          %{kind: "description", body: "A town in the hills."},
+          %{kind: "poem", body: "Alexander wrote that a town is alive\nwhen every corner calls."}
+        ])
+
+      today = page_on(poet, @date, "Today", "Today's own words.")
+
+      mark = fn entry, who, attrs ->
+        {:ok, m} =
+          %TravelingPoet.Journal.Marker{}
+          |> TravelingPoet.Journal.Marker.changeset(
+            Map.merge(%{journal_entry_id: entry.id, user_id: who.id}, attrs)
+          )
+          |> Repo.insert()
+
+        m
+      end
+
+      mark.(first, user, %{
+        kind: "beautiful",
+        target: "text",
+        section_kind: "poem",
+        quote: "Alexander wrote that a town is alive"
+      })
+
+      mark.(second, user, %{kind: "boring", target: "section", section_kind: "description"})
+      # someone else's mark, a drawing rating, and a mark on the day itself are not memory
+      mark.(third, stranger, %{kind: "beautiful", target: "text", quote: "A stranger's quote"})
+      mark.(third, user, %{kind: "meh", target: "illustration", media_id: 1})
+      mark.(today, user, %{kind: "beautiful", target: "text", quote: "Today's own"})
+
+      {:ok, _} =
+        %TravelingPoet.Journal.Reaction{}
+        |> TravelingPoet.Journal.Reaction.changeset(%{
+          journal_entry_id: first.id,
+          user_id: user.id,
+          kind: "love",
+          visibility: "private",
+          note: "The hills!"
+        })
+        |> Repo.insert()
+
+      block = TravelingPoet.AppLoop.Memory.block(poet, user, @date)
+
+      [_, marked] = String.split(block, "## What your companion marked", parts: 2)
+      [marked, rest] = String.split(marked, "## Your companion's favourite", parts: 2)
+      [favourites, rest] = String.split(rest, "## Your journey before", parts: 2)
+      [journey, _] = String.split(rest, "## Your chat", parts: 2)
+
+      assert marked =~ ~s(Day 1 "Page 1": Beautiful: “Alexander wrote that a town is alive”)
+      assert marked =~ ~s(Day 1 "Page 1": they loved this page (their note: The hills!\))
+      assert marked =~ "What lost them"
+      assert marked =~ ~s(Day 2 "Page 2": Boring: the whole description section)
+      refute marked =~ "A stranger's quote"
+      refute marked =~ "Today's own"
+      refute marked =~ "Meh"
+
+      # the best-liked older page, whole; a page that lost them is not one
+      assert favourites =~ "when every corner calls."
+      refute favourites =~ "Words of day 2."
+
+      # one line for each page before the recent seven, and none of those
+      assert journey =~ ~s(- Day 3 · 2026-11-03 · Lisbon, Portugal · "Page 3")
+      assert journey =~ ~s(- Day 1 · 2026-11-01)
+      refute journey =~ "Page 4"
+      refute journey =~ "Page 10"
+      assert block =~ "Words of day 10."
     end
 
     test "a full notebook refuses instead of dropping a note" do

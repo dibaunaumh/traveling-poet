@@ -8,8 +8,9 @@ defmodule TravelingPoet.AppLoop.Shadow do
   the trigger the app sent, the `get_poet_context` answer the poet got, and
   the workspace files it wrote under (`Evals.Writing.Days.read_sprite/1`).
   In place of the sprite's long conversation, the loop gets its memory
-  block (`AppLoop.Memory`: recent pages, the chat, its notebook) as it
-  stood when the sprite's run began.
+  block (`AppLoop.Memory`: recent pages, what the companion marked and
+  loved, the journey so far, the chat, its notebook) as it stood when the
+  sprite's run began.
   Research is live (`AppLoop.Web`), so the loop finds its own pages, as a
   real run would. Every write lands in an `AppLoop.Draft`; reads go to the
   real endpoints, in-process.
@@ -34,6 +35,13 @@ defmodule TravelingPoet.AppLoop.Shadow do
   @skill "skills/travel-and-journal/SKILL.md"
   @system_files ~w(instructions.md AGENTS.md IDENTITY.md USER.md) ++ [@skill]
 
+  # Which loop wrote a run, kept in `steps["version"]` so a blind round
+  # grades one version: 1 was the first shadow week (2026-11-17 to 11-26);
+  # 2 adds the long memory, the excursion note and the nudges (evt-597).
+  @version 2
+
+  def version, do: @version
+
   def enabled?(poet), do: get_in(poet.settings || %{}, ["app_loop"]) == "shadow"
 
   @doc """
@@ -45,11 +53,38 @@ defmodule TravelingPoet.AppLoop.Shadow do
     if enabled?(poet) do
       case Journal.latest_published_entry(poet.id) do
         nil -> :ok
-        entry -> Task.start(fn -> run(poet.id, entry.entry_date) end)
+        entry -> Task.start(fn -> run_safely(poet.id, entry.entry_date) end)
       end
     end
 
     :ok
+  end
+
+  @doc """
+  `run/3`, but a crash is kept as a `crashed` row instead of vanishing with
+  the unsupervised task: Beatrix's 2026-11-25 shadow run left no row and no
+  trace of why.
+  """
+  def run_safely(poet_id, date, opts \\ []) do
+    run(poet_id, date, opts)
+  rescue
+    e -> crashed(poet_id, date, Exception.format(:error, e, __STACKTRACE__))
+  catch
+    kind, reason -> crashed(poet_id, date, Exception.format(kind, reason, __STACKTRACE__))
+  end
+
+  defp crashed(poet_id, date, error) do
+    Logger.error("AppLoop.Shadow: poet #{poet_id} #{date} crashed: #{error}")
+
+    %Run{}
+    |> Run.changeset(%{
+      poet_id: poet_id,
+      entry_date: date,
+      status: "crashed",
+      error: String.slice(error, 0, 4_000),
+      steps: %{"items" => [], "version" => @version}
+    })
+    |> Repo.insert()
   end
 
   @doc "Runs the shadow for one poet and day, and stores the run."
@@ -172,7 +207,7 @@ defmodule TravelingPoet.AppLoop.Shadow do
       status: result.status,
       error: result.error && to_string(result.error),
       page: page(result.draft),
-      steps: %{"items" => result.steps},
+      steps: %{"items" => result.steps, "version" => @version, "nudges" => result.nudges},
       model_calls: result.model_calls,
       tool_calls: result.tool_calls,
       malformed_calls: result.malformed_calls,
