@@ -2192,6 +2192,12 @@ mark.marker.marker-sent {
   width: 100%;
   height: auto;
   overflow: visible;
+  /* The layout's coordinates are left to right (Topics.Route). Under a
+     Hebrew page an inherited rtl turned every start-anchored label around
+     its anchor, and the names ran off the left of the paper. Each label
+     isolates its own words (RouteComponents.isolate/1), so a Hebrew date
+     still reads right to left. */
+  direction: ltr;
 }
 
 .route-edge {

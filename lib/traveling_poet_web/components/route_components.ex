@@ -45,7 +45,7 @@ defmodule TravelingPoetWeb.RouteComponents do
             y={@diagram.root.y - if(@diagram.root.ring?, do: 4, else: 0)}
             class={["route-root-label", !@diagram.root.ring? && "is-left"]}
           >
-            {@diagram.root.label}
+            {isolate(@diagram.root.label)}
           </text>
           <text
             :if={@diagram.root.ring?}
@@ -53,7 +53,7 @@ defmodule TravelingPoetWeb.RouteComponents do
             y={@diagram.root.y + 18}
             class="route-root-kicker"
           >
-            {dgettext("notebook", "topic")}
+            {isolate(dgettext("notebook", "topic"))}
           </text>
         </g>
 
@@ -76,7 +76,7 @@ defmodule TravelingPoetWeb.RouteComponents do
             y={destination.sub_y}
             class="route-destination-date"
           >
-            {destination.sub}
+            {isolate(destination.sub)}
           </text>
 
           <g :for={find <- destination.finds} class="route-find">
@@ -113,17 +113,27 @@ defmodule TravelingPoetWeb.RouteComponents do
     <a :if={@href} href={@href} target="_blank" rel="noopener noreferrer nofollow">
       <text x={@x} y={@y} class={[@class, "is-link"]}>
         <tspan :for={{line, i} <- Enum.with_index(@lines)} x={@x} dy={(i == 0 && 0) || 18}>
-          {line}
+          {isolate(line)}
         </tspan>
       </text>
     </a>
     <text :if={is_nil(@href)} x={@x} y={@y} class={@class}>
       <tspan :for={{line, i} <- Enum.with_index(@lines)} x={@x} dy={(i == 0 && 0) || 18}>
-        {line}
+        {isolate(line)}
       </tspan>
     </text>
     """
   end
+
+  @doc """
+  Wraps a label in first-strong isolates (U+2068 ... U+2069), the text form of
+  `dir="auto"`, which SVG has no attribute for. The drawing is left to right
+  whatever the page's language, so each label takes its direction from its own
+  first letter: a Hebrew date reads right to left, and an English name on a
+  Hebrew page keeps its trailing ellipsis at its end.
+  """
+  def isolate(nil), do: nil
+  def isolate(text), do: "\u2068" <> text <> "\u2069"
 
   defp route_label(diagram) do
     case diagram.destinations do
