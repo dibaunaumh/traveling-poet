@@ -43,6 +43,7 @@ defmodule TravelingPoetWeb.GuideComponents do
   attr :view, :string, required: true
   attr :topic, :map, default: nil, doc: "set when the guide shows a topic's excursions"
   attr :saved, :boolean, default: false, doc: "the reader's Saved view"
+  attr :trip, :boolean, default: false, doc: "My trip: one way to look, so no view switch"
 
   def guide_header(assigns) do
     assigns =
@@ -50,6 +51,9 @@ defmodule TravelingPoetWeb.GuideComponents do
         assigns,
         :view_options,
         cond do
+          assigns.trip ->
+            []
+
           assigns.saved ->
             Enum.reject(views(), &(elem(&1, 0) == "itinerary"))
 
@@ -71,7 +75,12 @@ defmodule TravelingPoetWeb.GuideComponents do
         <p :if={@saved} class="text-sm opacity-60 mt-1">
           {dgettext("guide", "Places and finds you saved, from any poet")}
         </p>
-        <p :if={is_nil(@topic) and not @saved} class="text-sm opacity-60 mt-1">
+        <p :if={@trip} class="text-sm opacity-60 mt-1">
+          {dgettext("guide", "What to do at each stop of your trip, from %{poet}'s days there",
+            poet: @poet.name
+          )}
+        </p>
+        <p :if={is_nil(@topic) and not @saved and not @trip} class="text-sm opacity-60 mt-1">
           <span :if={@stay}>
             {dgettext("guide", "Places, food and events for %{place}", place: @stay.place_name)}
           </span>
@@ -87,7 +96,7 @@ defmodule TravelingPoetWeb.GuideComponents do
         </p>
       </div>
 
-      <div id="guide-views" class="flex gap-1 bg-base-200 rounded-full p-1">
+      <div :if={@view_options != []} id="guide-views" class="flex gap-1 bg-base-200 rounded-full p-1">
         <button
           :for={{key, label} <- @view_options}
           id={"guide-view-#{key}"}
@@ -169,20 +178,33 @@ defmodule TravelingPoetWeb.GuideComponents do
   to switch to, so a guide with places alone looks exactly as it did. Saved
   (card-70) sits last, once the reader has saved anything.
   """
+  attr :trip, :atom,
+    default: :hidden,
+    values: [:hidden, :shown, :active],
+    doc: "the My trip tab (card-102), for a reader with a route"
+
   def journey_switcher(assigns) do
     ~H"""
     <div
-      :if={@journeys != [] or @saved_count > 0 or @saved or @near != :hidden}
+      :if={@journeys != [] or @saved_count > 0 or @saved or @near != :hidden or @trip != :hidden}
       id="guide-journeys"
       class="flex flex-wrap items-center gap-2 mb-4"
     >
+      <button
+        :if={@trip != :hidden}
+        id="guide-journey-trip"
+        phx-click="set_trip"
+        class={["btn btn-sm", if(@trip == :active, do: "btn-neutral", else: "btn-ghost")]}
+      >
+        <.icon name="hero-map" class="size-4" /> {dgettext("guide", "My trip")}
+      </button>
       <button
         id="guide-journey-places"
         phx-click="set_journey"
         phx-value-topic=""
         class={[
           "btn btn-sm",
-          if(is_nil(@topic) and not @saved and @near != :active,
+          if(is_nil(@topic) and not @saved and @near != :active and @trip != :active,
             do: "btn-neutral",
             else: "btn-ghost"
           )
@@ -920,6 +942,402 @@ defmodule TravelingPoetWeb.GuideComponents do
     </section>
     """
   end
+
+  ## My trip (card-102)
+
+  attr :trip, :map, required: true, doc: "`GuideState.assign_trip/1`"
+  attr :poet, :map, required: true
+  attr :media, :map, required: true
+  attr :bookmarks, :any, required: true
+
+  @doc """
+  The reader's route, one stop open: ready days (a morning, a midday and an
+  evening out of the poet's places there), or the full list to pick from.
+  "Not for me" swaps a slot, "Put it in my days" moves a place in; both are
+  the guide's own verdicts, so they hold everywhere else too.
+  """
+  def trip_view(assigns) do
+    ~H"""
+    <div id="guide-trip" class="max-w-xl mx-auto">
+      <nav
+        id="trip-stops"
+        aria-label={dgettext("guide", "The stops of your trip")}
+        class="flex gap-1 overflow-x-auto pb-2 mb-4"
+      >
+        <button
+          :for={row <- @trip.rows}
+          id={"trip-stop-#{row.stop.id}"}
+          type="button"
+          phx-click="trip_stop"
+          phx-value-stop={row.stop.id}
+          aria-pressed={to_string(row.stop.id == @trip.row.stop.id)}
+          class={[
+            "flex-1 min-w-20 flex flex-col items-center gap-1 rounded-lg px-2 py-2 text-sm",
+            if(row.stop.id == @trip.row.stop.id,
+              do: "bg-base-200 font-semibold",
+              else: "opacity-70"
+            )
+          ]}
+        >
+          <span class={[
+            "size-7 rounded-full border-2 border-primary text-xs flex items-center justify-center",
+            row.places != [] && "bg-primary text-primary-content"
+          ]}>
+            {row.n}
+          </span>
+          <bdi class="text-center leading-tight">{row.name}</bdi>
+        </button>
+      </nav>
+
+      <.trip_waiting :if={@trip.count == 0} trip={@trip} poet={@poet} />
+
+      <div :if={@trip.count > 0}>
+        <div id="trip-ways" class="grid grid-cols-2 gap-1 bg-base-200 rounded-full p-1 mb-5">
+          <button
+            :for={
+              {way, label} <- [
+                {"days", dgettext("guide", "Ready days")},
+                {"note", dgettext("guide", "All the options")}
+              ]
+            }
+            id={"trip-way-#{way}"}
+            type="button"
+            phx-click="trip_way"
+            phx-value-way={way}
+            aria-pressed={to_string(@trip.way == way)}
+            class={[
+              "btn btn-sm rounded-full border-none",
+              if(@trip.way == way, do: "btn-primary", else: "btn-ghost")
+            ]}
+          >
+            {label}
+          </button>
+        </div>
+
+        <.trip_days :if={@trip.way == "days"} trip={@trip} poet={@poet} media={@media} />
+        <.trip_note
+          :if={@trip.way == "note"}
+          trip={@trip}
+          poet={@poet}
+          media={@media}
+          bookmarks={@bookmarks}
+        />
+      </div>
+    </div>
+    """
+  end
+
+  attr :trip, :map, required: true
+  attr :poet, :map, required: true
+
+  # A stop with nothing to plan from: the poet is not there yet, or is and
+  # has not published, or the reader passed on everything.
+  defp trip_waiting(assigns) do
+    ~H"""
+    <div id="trip-waiting" class="rounded-box bg-base-200 p-6 text-center">
+      <h2 class="text-lg font-semibold"><bdi>{@trip.row.name}</bdi></h2>
+      <p class="text-sm opacity-70 mt-2">
+        <span :if={@trip.passed != []}>
+          {dgettext("guide", "You passed on everything %{poet} found here so far.", poet: @poet.name)}
+        </span>
+        <span :if={@trip.passed == [] and @trip.row.state in [:here, :visited]}>
+          {dgettext("guide", "%{poet} is here and has not logged a place yet. Check back tomorrow.",
+            poet: @poet.name
+          )}
+        </span>
+        <span :if={@trip.passed == [] and @trip.row.state == :next}>
+          {dgettext(
+            "guide",
+            "%{poet} has not been here yet. It is the next stop, and the plan fills in as %{poet} writes from it.",
+            poet: @poet.name
+          )}
+        </span>
+        <span :if={@trip.passed == [] and @trip.row.state == :later}>
+          {dgettext(
+            "guide",
+            "%{poet} has not been here yet. The plan fills in once %{poet} reaches this stop.",
+            poet: @poet.name
+          )}
+        </span>
+      </p>
+      <.trip_passed :if={@trip.passed != []} passed={@trip.passed} />
+    </div>
+    """
+  end
+
+  attr :trip, :map, required: true
+  attr :poet, :map, required: true
+  attr :media, :map, required: true
+
+  defp trip_days(assigns) do
+    ~H"""
+    <div id="trip-days">
+      <div class="flex flex-wrap items-center gap-2 mb-4 text-sm">
+        <span>{dgettext("guide", "I have here")}</span>
+        <button
+          :for={n <- 1..TravelingPoet.Guide.TripPlan.max_days()}
+          id={"trip-days-#{n}"}
+          type="button"
+          phx-click="trip_days"
+          phx-value-days={n}
+          aria-pressed={to_string(@trip.days == n)}
+          class={[
+            "btn btn-sm rounded-full",
+            if(@trip.days == n, do: "btn-neutral", else: "btn-outline")
+          ]}
+        >
+          {dngettext("guide", "one day", "%{count} days", n)}
+        </button>
+      </div>
+
+      <section
+        :for={day <- @trip.plan}
+        id={"trip-day-#{day.day}"}
+        class="mb-8 border-t border-dashed border-base-300 pt-4 first:border-t-0"
+      >
+        <h2 class="text-xl font-semibold mb-2">
+          {if @trip.days == 1,
+            do: dgettext("guide", "If you have only one day"),
+            else: dgettext("guide", "Day %{n}", n: day.day)}
+        </h2>
+        <div
+          :for={slot <- day.slots}
+          id={"trip-slot-#{day.day}-#{slot.time}"}
+          class="grid grid-cols-[4.5rem_1fr] gap-3 py-3 border-t border-base-200 first:border-t-0"
+        >
+          <div class="font-semibold text-primary pt-1">{time_label(slot.time)}</div>
+          <div class="min-w-0">
+            <img
+              :if={@media[slot.place.media_id]}
+              src={~p"/media/#{slot.place.media_id}"}
+              alt={@media[slot.place.media_id].alt_text || slot.place.name}
+              class="w-full aspect-[4/3] object-cover rounded mb-2"
+              loading="lazy"
+            />
+            <.trip_item place={slot.place} poet={@poet} />
+            <button
+              id={"trip-swap-#{slot.place.id}"}
+              type="button"
+              phx-click="toggle_pass"
+              phx-value-kind="place"
+              phx-value-id={slot.place.id}
+              class="link link-primary text-sm mt-2"
+            >
+              {dgettext("guide", "Not for me, something else")}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <p :if={length(@trip.plan) < @trip.days} id="trip-short" class="text-sm opacity-60 mb-4">
+        {dgettext(
+          "guide",
+          "That is everything %{poet} has logged here so far. More days fill in as %{poet} writes.",
+          poet: @poet.name
+        )}
+      </p>
+
+      <button
+        id="trip-more"
+        type="button"
+        phx-click="trip_way"
+        phx-value-way="note"
+        class="btn btn-outline btn-block"
+      >
+        {dgettext("guide", "More options in %{place}", place: @trip.row.name)}
+      </button>
+    </div>
+    """
+  end
+
+  attr :trip, :map, required: true
+  attr :poet, :map, required: true
+  attr :media, :map, required: true
+  attr :bookmarks, :any, required: true
+
+  defp trip_note(assigns) do
+    assigns =
+      assign(assigns,
+        sections: [
+          {"must", dgettext("guide", "Do not miss"), assigns.trip.note.must},
+          {"eat", dgettext("guide", "Eat"), assigns.trip.note.eat},
+          {"more", dgettext("guide", "If there is time left"), assigns.trip.note.more}
+        ]
+      )
+
+    ~H"""
+    <div id="trip-note">
+      <p class="text-sm opacity-60 mb-4">
+        {dgettext("guide", "Everything here can go into your days.")}
+      </p>
+
+      <section :if={@trip.note.one} id="trip-note-one" class="mb-6">
+        <h2 class="text-xl font-semibold mb-2">{dgettext("guide", "If you do only one thing")}</h2>
+        <div class="border-s-4 border-warning ps-3">
+          <img
+            :if={@media[@trip.note.one.media_id]}
+            src={~p"/media/#{@trip.note.one.media_id}"}
+            alt={@media[@trip.note.one.media_id].alt_text || @trip.note.one.name}
+            class="w-full aspect-[4/3] object-cover rounded mb-2"
+            loading="lazy"
+          />
+          <.trip_item place={@trip.note.one} poet={@poet} />
+          <.trip_verdict place={@trip.note.one} trip={@trip} bookmarks={@bookmarks} />
+        </div>
+      </section>
+
+      <section
+        :for={{key, title, places} <- @sections}
+        :if={places != []}
+        id={"trip-note-#{key}"}
+        class="mb-6"
+      >
+        <h2 class="text-xl font-semibold mb-1">{title}</h2>
+        <ul>
+          <li
+            :for={place <- places}
+            id={"trip-place-#{place.id}"}
+            class="flex gap-3 py-3 border-b border-base-200 last:border-b-0"
+          >
+            <img
+              :if={@media[place.media_id]}
+              src={~p"/media/#{place.media_id}"}
+              alt={@media[place.media_id].alt_text || place.name}
+              class="w-24 aspect-[4/3] object-cover rounded shrink-0 self-start mt-1"
+              loading="lazy"
+            />
+            <div class="min-w-0">
+              <.trip_item place={place} poet={@poet} />
+              <.trip_verdict place={place} trip={@trip} bookmarks={@bookmarks} />
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <.trip_passed :if={@trip.passed != []} passed={@trip.passed} />
+
+      <button
+        id="trip-back"
+        type="button"
+        phx-click="trip_way"
+        phx-value-way="days"
+        class="btn btn-outline btn-block mt-2"
+      >
+        {dgettext("guide", "Back to my days")}
+      </button>
+    </div>
+    """
+  end
+
+  attr :place, :map, required: true
+  attr :poet, :map, required: true
+
+  # One place, as both ways show it. `dir="auto"`: the poet writes in the
+  # reader's language but a name is often Latin on a Hebrew page.
+  defp trip_item(assigns) do
+    ~H"""
+    <div class="text-xs font-semibold opacity-60">{humanize_category(@place.category)}</div>
+    <h3 class="font-semibold leading-snug"><bdi>{@place.name}</bdi></h3>
+    <.poet_pick :if={@place.poet_rating} place={@place} poet={@poet} />
+    <p :if={@place.blurb} class="text-sm opacity-80 leading-relaxed mt-1" dir="auto">
+      {@place.blurb}
+    </p>
+    <.hours_line place={@place} />
+    <a
+      :if={TravelingPoet.MapsLinks.google_url(@place)}
+      href={TravelingPoet.MapsLinks.google_url(@place)}
+      target="_blank"
+      rel="noopener noreferrer"
+      class="link text-xs opacity-70"
+    >
+      {dgettext("guide", "Open in Google Maps ↗")}
+    </a>
+    """
+  end
+
+  attr :place, :map, required: true
+  attr :trip, :map, required: true
+  attr :bookmarks, :any, required: true
+
+  # In the full list: where the place sits in the plan, or the way in.
+  defp trip_verdict(assigns) do
+    assigns =
+      assign(assigns,
+        slot: assigns.trip.placed[TravelingPoet.Guide.TripPlan.key(assigns.place)],
+        saved: saved(assigns.bookmarks, assigns.place) == true
+      )
+
+    ~H"""
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-sm">
+      <span :if={@slot} id={"trip-in-#{@place.id}"} class="font-semibold text-primary">
+        {if @trip.days == 1,
+          do: dgettext("guide", "In your day: %{time}", time: time_label(elem(@slot, 1))),
+          else:
+            dgettext("guide", "In your days: day %{n}, %{time}",
+              n: elem(@slot, 0),
+              time: time_label(elem(@slot, 1))
+            )}
+      </span>
+      <span :if={is_nil(@slot) and @saved} class="opacity-70">
+        {dgettext("guide", "Saved. It comes in when you add a day.")}
+      </span>
+      <button
+        :if={not @saved}
+        id={"trip-put-#{@place.id}"}
+        type="button"
+        phx-click="toggle_bookmark"
+        phx-value-kind="place"
+        phx-value-id={@place.id}
+        class="link link-primary"
+      >
+        {if @slot,
+          do: dgettext("guide", "Keep it there"),
+          else: dgettext("guide", "Put it in my days")}
+      </button>
+      <button
+        :if={@saved}
+        id={"trip-unput-#{@place.id}"}
+        type="button"
+        phx-click="toggle_bookmark"
+        phx-value-kind="place"
+        phx-value-id={@place.id}
+        class="link opacity-70"
+      >
+        {dgettext("guide", "Let it go")}
+      </button>
+      <button
+        id={"trip-pass-#{@place.id}"}
+        type="button"
+        phx-click="toggle_pass"
+        phx-value-kind="place"
+        phx-value-id={@place.id}
+        class="link opacity-70"
+      >
+        {dgettext("guide", "Not for me")}
+      </button>
+    </div>
+    """
+  end
+
+  attr :passed, :list, required: true
+
+  defp trip_passed(assigns) do
+    ~H"""
+    <section id="trip-passed" class="mt-6 text-start">
+      <h2 class="text-sm font-semibold opacity-60 mb-1">{dgettext("guide", "Not for you")}</h2>
+      <ul>
+        <li :for={place <- @passed} class="flex items-center justify-between gap-2 py-1 text-sm">
+          <bdi class="line-through opacity-60">{place.name}</bdi>
+          <.pass_button passed={true} kind="place" item={place} />
+        </li>
+      </ul>
+    </section>
+    """
+  end
+
+  defp time_label(:morning), do: dgettext("guide", "Morning")
+  defp time_label(:midday), do: dgettext("guide", "Midday")
+  defp time_label(:evening), do: dgettext("guide", "Evening")
 
   attr :saved, :boolean, required: true
   attr :kind, :string, required: true
