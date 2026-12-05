@@ -155,6 +155,9 @@ config :traveling_poet,
   # Off in test, where a run would start a poet turn nobody asked for; tests
   # that want it call NearHome directly or set this.
   near_home_enabled: config_env() != :test,
+  # A drawing for every place on a route (Guide.PlaceDrawings): the poet turn
+  # after a published page and on a guide visit. Off in test, like Near you.
+  place_drawings_enabled: config_env() != :test,
   # Sign in with Apple (the iOS app), and later APNs and the App Store, all
   # signed with the one .p8 key from the developer account. nil in test, so a
   # real key in .env can never sign a request to Apple from the suite; tests
@@ -254,6 +257,8 @@ config :traveling_poet,
   daily_runs_cap: String.to_integer(System.get_env("DAILY_RUNS_CAP") || "1"),
   daily_chat_turns_cap: String.to_integer(System.get_env("DAILY_CHAT_TURNS_CAP") || "50"),
   daily_image_cap: String.to_integer(System.get_env("DAILY_IMAGE_CAP") || "6"),
+  # drawings of guide places, counted apart from the page's own drawings
+  daily_place_drawings_cap: String.to_integer(System.get_env("DAILY_PLACE_DRAWINGS_CAP") || "8"),
   # the publish, plus a revision or two
   daily_narration_cap: String.to_integer(System.get_env("DAILY_NARRATION_CAP") || "10"),
   # false in test: Nominatim needs no API key, so unlike every other service

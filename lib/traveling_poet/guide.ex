@@ -128,6 +128,9 @@ defmodule TravelingPoet.Guide do
         # re-sent under the same name keeps the ones it already had, so a
         # re-put neither loses them nor pays to classify them again.
         |> Place.topics_changeset(kept_here)
+        # So is having been asked for its drawing: a re-put must not have
+        # the poet asked again for a place it could not draw.
+        |> Ecto.Changeset.change(drawing_tried_at: Map.get(kept_here, "drawing_tried_at"))
         |> Repo.insert!()
       end)
       # Each place is a visit of a shared item (Spaces, kb-002). Resolved
@@ -152,7 +155,8 @@ defmodule TravelingPoet.Guide do
           "topic" => p.topic,
           "second_topic" => p.second_topic,
           "place_type" => p.place_type,
-          "topics_classified_at" => p.topics_classified_at
+          "topics_classified_at" => p.topics_classified_at,
+          "drawing_tried_at" => p.drawing_tried_at
         }
         |> Enum.reject(fn {_k, v} -> is_nil(v) end)
         |> Map.new()
