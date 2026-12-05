@@ -644,7 +644,9 @@ defmodule TravelingPoetWeb.AgentApiTest do
       # the retry of one dropped find, sent alone
       body =
         conn
-        |> put_finds(%{"finds" => [%{"name" => "Ghost page", "url" => "http://localhost:9/nope"}]})
+        |> put_finds(%{
+          "finds" => [%{"name" => "Ghost page", "url" => "http://localhost:9/nope"}]
+        })
         |> json_response(200)
 
       assert body["kept_existing"] == true
@@ -677,6 +679,25 @@ defmodule TravelingPoetWeb.AgentApiTest do
         |> json_response(422)
 
       assert body["error"] =~ "journal_put_places"
+    end
+
+    # A route's places are drawn in a turn of their own (Guide.PlaceDrawings),
+    # eight at a time: they have their own daily count, so they can neither
+    # use up the page's drawings nor be stopped by them.
+    test "a place's drawing is counted apart from the page's drawings", %{conn: conn, user: user} do
+      png = %{
+        "image_base64" => Base.encode64(<<137, 80, 78, 71, 13, 10, 26, 10, 0>>),
+        "content_type" => "image/png",
+        # no such place: refused before any upload, once past the quota
+        "place_id" => 999_999
+      }
+
+      for _ <- 1..20, do: TravelingPoet.Usage.record(user.id, "image_gen")
+      assert conn |> post(~p"/api/agent/media", png) |> json_response(404)
+
+      for _ <- 1..8, do: TravelingPoet.Usage.record(user.id, "place_drawing")
+      assert conn |> post(~p"/api/agent/media", png) |> json_response(429)
+      assert conn |> post(~p"/api/agent/media", Map.delete(png, "place_id")) |> json_response(429)
     end
 
     # Storage is not reachable in test, so only the resolution is pinned here:

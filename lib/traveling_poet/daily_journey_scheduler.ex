@@ -325,6 +325,9 @@ defmodule TravelingPoet.DailyJourneyScheduler do
       # And a local who lives where the poet now is may be asked for tips
       # (card-10).
       TravelingPoet.LocalVoices.after_publish(poet)
+      # The day's new places get their drawings, for a reader who uses the
+      # guide (Guide.PlaceDrawings). After Near you: one turn at a time.
+      TravelingPoet.Guide.PlaceDrawings.after_publish(user, poet)
       # A poet in shadow mode has the same day written again by the app-side
       # loop, for comparison only (dec-024).
       TravelingPoet.AppLoop.Shadow.after_publish(user, poet)
