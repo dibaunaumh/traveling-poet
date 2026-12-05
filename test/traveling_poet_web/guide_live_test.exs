@@ -595,4 +595,147 @@ defmodule TravelingPoetWeb.GuideLiveTest do
       refute html =~ ~s(id="guide-more-places")
     end
   end
+
+  # card-102: a reader with a route for a real trip said the guide and the
+  # journal "don't help her understand what she should visit and do in every
+  # city". My trip is the guide turned to her route: ready days per stop.
+  describe "my trip" do
+    defp trip_poet do
+      user = agent_user_fixture(%{onboarding_completed: true, sprite_url: nil})
+      poet = poet_fixture(user, %{settings: %{"mode" => "scout"}})
+      {:ok, _} = Poets.move_to(poet, %{lat: 38.72, lng: -9.13, place_name: "Lisbon, Portugal"})
+      poet = Poets.get_poet!(poet.id)
+
+      [{:ok, lisbon}, {:ok, porto}] =
+        Poets.start_itinerary(poet, [
+          %{place_name: "Lisbon, Portugal", lat: 38.72, lng: -9.13},
+          %{place_name: "Porto, Portugal", lat: 41.15, lng: -8.61}
+        ])
+
+      {user, poet, lisbon, porto}
+    end
+
+    defp lisbon_places(poet) do
+      seed_places(poet, [
+        place("Tasca do Chico", %{"poet_rating" => 5, "hours" => "Daily 19:00–02:00"}),
+        place("Time Out Market", %{"poet_rating" => 4, "hours" => "Lunch"}),
+        place("Castelo", %{"category" => "landmark", "poet_rating" => 5}),
+        place("Gulbenkian", %{"category" => "attraction", "poet_rating" => 4})
+      ])
+    end
+
+    test "a route owner's guide opens on the stop the poet is at, as a ready day", %{conn: conn} do
+      {user, poet, lisbon, porto} = trip_poet()
+      lisbon_places(poet)
+
+      {:ok, view, html} = live(signed_in(conn, user), ~p"/guide")
+
+      assert html =~ ~s(id="guide-journey-trip")
+      assert has_element?(view, "#trip-stop-#{lisbon.id}[aria-pressed=true]")
+      assert has_element?(view, "#trip-stop-#{porto.id}[aria-pressed=false]")
+      assert has_element?(view, "#trip-slot-1-morning", "Castelo")
+      assert has_element?(view, "#trip-slot-1-midday", "Time Out Market")
+      assert has_element?(view, "#trip-slot-1-evening", "Tasca do Chico")
+      refute has_element?(view, "#trip-day-2")
+      # The places list, its filters and More places belong to the other tab.
+      refute has_element?(view, "#guide-filters")
+      refute has_element?(view, "#guide-more-places")
+
+      # Two days use what is left, and say when the places have run out.
+      html = view |> element("#trip-days-3") |> render_click()
+      assert has_element?(view, "#trip-slot-2-morning", "Gulbenkian")
+      refute has_element?(view, "#trip-day-3")
+      assert html =~ ~s(id="trip-short")
+    end
+
+    test "a stop the poet has not reached says so instead of showing an empty plan",
+         %{conn: conn} do
+      {user, poet, _lisbon, porto} = trip_poet()
+      lisbon_places(poet)
+
+      {:ok, view, _html} = live(signed_in(conn, user), ~p"/guide")
+      html = view |> element("#trip-stop-#{porto.id}") |> render_click()
+
+      assert html =~ ~s(id="trip-waiting")
+      assert html =~ "It is the next stop"
+      refute html =~ ~s(id="trip-days")
+    end
+
+    test "Not for me swaps the slot, and the place can be brought back", %{conn: conn} do
+      {user, poet, _lisbon, _porto} = trip_poet()
+      places = lisbon_places(poet)
+      castelo = Enum.find(places, &(&1.name == "Castelo"))
+
+      {:ok, view, _html} = live(signed_in(conn, user), ~p"/guide")
+      view |> element("#trip-swap-#{castelo.id}") |> render_click()
+
+      assert has_element?(view, "#trip-slot-1-morning", "Gulbenkian")
+      refute has_element?(view, "#trip-days", "Castelo")
+
+      view |> element("#trip-more") |> render_click()
+      assert has_element?(view, "#trip-passed", "Castelo")
+
+      view |> element("#pass-place-#{castelo.id}") |> render_click()
+      view |> element("#trip-back") |> render_click()
+      assert has_element?(view, "#trip-slot-1-morning", "Castelo")
+    end
+
+    test "the full list marks what is planned and puts a place into the days", %{conn: conn} do
+      {user, poet, _lisbon, _porto} = trip_poet()
+      places = lisbon_places(poet)
+      castelo = Enum.find(places, &(&1.name == "Castelo"))
+      gulbenkian = Enum.find(places, &(&1.name == "Gulbenkian"))
+
+      {:ok, view, _html} = live(signed_in(conn, user), ~p"/guide?way=note")
+
+      assert has_element?(view, "#trip-note-one", "Castelo")
+      assert has_element?(view, "#trip-in-#{castelo.id}", "Morning")
+      assert has_element?(view, "#trip-note-eat", "Tasca do Chico")
+      refute has_element?(view, "#trip-in-#{gulbenkian.id}")
+
+      view |> element("#trip-put-#{gulbenkian.id}") |> render_click()
+      assert has_element?(view, "#trip-in-#{gulbenkian.id}", "Morning")
+      refute has_element?(view, "#trip-in-#{castelo.id}")
+
+      view |> element("#trip-back") |> render_click()
+      assert has_element?(view, "#trip-slot-1-morning", "Gulbenkian")
+    end
+
+    test "Places is one tap away, and stays picked", %{conn: conn} do
+      {user, poet, _lisbon, _porto} = trip_poet()
+      lisbon_places(poet)
+
+      {:ok, view, _html} = live(signed_in(conn, user), ~p"/guide")
+      html = view |> element("#guide-journey-places") |> render_click()
+
+      refute html =~ ~s(id="guide-trip")
+      assert html =~ ~s(id="guide-filters")
+      assert html =~ "Castelo"
+
+      # A filter keeps the reader in Places: the URL carries the choice.
+      html = view |> element("#guide-filter-food") |> render_click()
+      refute html =~ ~s(id="guide-trip")
+
+      html = view |> element("#guide-journey-trip") |> render_click()
+      assert html =~ ~s(id="guide-trip")
+    end
+
+    test "no route, no tab; and a public guide never shows the owner's plan", %{conn: conn} do
+      {user, poet} = guide_poet()
+      seed_places(poet, [place("Tasca do Chico")])
+
+      {:ok, _view, html} = live(signed_in(conn, user), ~p"/guide")
+      refute html =~ ~s(id="guide-journey-trip")
+      refute html =~ ~s(id="guide-trip")
+
+      {_user, scout, _lisbon, _porto} = trip_poet()
+      lisbon_places(scout)
+      {:ok, _} = Poets.update_poet(scout, %{is_public: true})
+
+      {:ok, _view, html} = live(build_conn(), ~p"/p/#{scout.slug}/guide")
+      refute html =~ ~s(id="guide-trip")
+      refute html =~ ~s(id="guide-journey-trip")
+      assert html =~ "Castelo"
+    end
+  end
 end

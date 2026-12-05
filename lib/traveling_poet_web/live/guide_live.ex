@@ -62,13 +62,32 @@ defmodule TravelingPoetWeb.GuideLive do
   # destinations. A topic has no map, so a reader on the map lands on its route.
   def handle_event("set_journey", %{"topic" => topic}, socket) do
     view = if topic != "" and socket.assigns.view == "map", do: "route", else: socket.assigns.view
-    overrides = [topic: topic, excursion: "", filter: "all", view: view, saved: ""]
+    overrides = [topic: topic, excursion: "", filter: "all", view: view, saved: ""] ++ off_trip()
     {:noreply, push_patch(socket, to: guide_path(socket, overrides))}
   end
 
+  # My trip (card-102): the route's stops, each with ready days and a full
+  # list. Stop, days and way live in the URL like every other guide choice.
+  def handle_event("set_trip", _params, socket) do
+    overrides = [trip: "1", topic: "", excursion: "", saved: "", stay: "", filter: "all"]
+    {:noreply, push_patch(socket, to: guide_path(socket, overrides))}
+  end
+
+  def handle_event("trip_stop", %{"stop" => stop}, socket),
+    do: {:noreply, push_patch(socket, to: guide_path(socket, trip: "1", stop: stop))}
+
+  def handle_event("trip_days", %{"days" => days}, socket),
+    do: {:noreply, push_patch(socket, to: guide_path(socket, trip: "1", days: days))}
+
+  def handle_event("trip_way", %{"way" => way}, socket),
+    do: {:noreply, push_patch(socket, to: guide_path(socket, trip: "1", way: way))}
+
   def handle_event("set_saved", _params, socket) do
     view = if socket.assigns.view == "map", do: "map", else: "list"
-    overrides = [saved: "1", topic: "", excursion: "", stay: "", filter: "all", view: view]
+
+    overrides =
+      [saved: "1", topic: "", excursion: "", stay: "", filter: "all", view: view] ++ off_trip()
+
     {:noreply, push_patch(socket, to: guide_path(socket, overrides))}
   end
 
@@ -203,6 +222,9 @@ defmodule TravelingPoetWeb.GuideLive do
 
   defp current_params(socket), do: Map.new(GuideState.query(socket, []))
 
+  # Leaving My trip for another journey drops its own params from the URL.
+  defp off_trip, do: [trip: "0", stop: "", days: "", way: ""]
+
   defp finds_entry_path(%Date{} = date), do: ~p"/journal/#{Date.to_iso8601(date)}?spread=finds"
 
   ## Rendering
@@ -211,14 +233,24 @@ defmodule TravelingPoetWeb.GuideLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_user={@current_user} active_tab={:guide}>
-      <.guide_header poet={@poet} stay={@stay} view={@view} topic={@topic} saved={@saved_view} />
+      <.guide_header
+        poet={@poet}
+        stay={@stay}
+        view={@view}
+        topic={@topic}
+        saved={@saved_view}
+        trip={@trip_view}
+      />
       <.journey_switcher
         journeys={@journeys}
         topic={@topic}
         saved_count={@saved_count}
         saved={@saved_view}
+        trip={if @trip_stops == [], do: :hidden, else: if(@trip_view, do: :active, else: :shown)}
         near={if TravelingPoet.NearHome.home?(@current_user), do: :link, else: :hidden}
       />
+
+      <.trip_view :if={@trip} trip={@trip} poet={@poet} media={@media} bookmarks={@bookmarks} />
 
       <div :if={@saved_view} id="guide-saved">
         <.filter_chips filter={@filter} counts={@counts} />
@@ -327,12 +359,23 @@ defmodule TravelingPoetWeb.GuideLive do
         />
       </div>
 
-      <.filter_chips :if={is_nil(@topic) and not @saved_view} filter={@filter} counts={@counts} />
-      <.stay_switcher :if={is_nil(@topic) and not @saved_view} stays={@stays} stay={@stay} />
+      <.filter_chips
+        :if={is_nil(@topic) and not @saved_view and not @trip_view}
+        filter={@filter}
+        counts={@counts}
+      />
+      <.stay_switcher
+        :if={is_nil(@topic) and not @saved_view and not @trip_view}
+        stays={@stays}
+        stay={@stay}
+      />
 
-      <.empty_state :if={is_nil(@topic) and not @saved_view and @places == []} poet={@poet} />
+      <.empty_state
+        :if={is_nil(@topic) and not @saved_view and not @trip_view and @places == []}
+        poet={@poet}
+      />
 
-      <div :if={is_nil(@topic) and not @saved_view and @places != []}>
+      <div :if={is_nil(@topic) and not @saved_view and not @trip_view and @places != []}>
         <.google_maps_save
           id="guide-google-maps"
           places={@places}
@@ -367,7 +410,7 @@ defmodule TravelingPoetWeb.GuideLive do
       <%!-- "More places" (card-121): only where the poet can act, this stop's
             own pages; a topic's finds and the Saved view have no poet to send. --%>
       <div
-        :if={is_nil(@topic) and not @saved_view and @stay}
+        :if={is_nil(@topic) and not @saved_view and not @trip_view and @stay}
         id="guide-more"
         class="mt-8 flex flex-wrap items-center gap-3 border-t border-base-200 pt-5"
       >

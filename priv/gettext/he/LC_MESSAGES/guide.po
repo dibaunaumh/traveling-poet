@@ -1257,3 +1257,129 @@ msgstr "בזמן שהאפליקציה פתוחה, הטלפון או הדפדפן
 #, elixir-autogen, elixir-format
 msgid "Your calendar has you in %{place}."
 msgstr "לפי היומן שלכם, אתם ב-%{place}."
+
+#, elixir-autogen, elixir-format
+msgid "%{poet} has not been here yet. It is the next stop, and the plan fills in as %{poet} writes from it."
+msgstr "%{poet} עוד לא כאן. זו התחנה הבאה, והתוכנית תתמלא עם הכתיבה של %{poet} מכאן."
+
+#, elixir-autogen, elixir-format
+msgid "%{poet} has not been here yet. The plan fills in once %{poet} reaches this stop."
+msgstr "%{poet} עוד לא כאן. התוכנית תתמלא אחרי ההגעה של %{poet} לתחנה הזאת."
+
+#, elixir-autogen, elixir-format
+msgid "%{poet} is here and has not logged a place yet. Check back tomorrow."
+msgstr "%{poet} כבר כאן, ועדיין אין מקומות ברשימה. שווה לחזור מחר."
+
+#, elixir-autogen, elixir-format
+msgid "All the options"
+msgstr "כל האפשרויות"
+
+#, elixir-autogen, elixir-format
+msgid "Back to my days"
+msgstr "חזרה לימים שלי"
+
+#, elixir-autogen, elixir-format
+msgid "Do not miss"
+msgstr "לא לפספס"
+
+#, elixir-autogen, elixir-format
+msgid "Eat"
+msgstr "לאכול"
+
+#, elixir-autogen, elixir-format
+msgid "Evening"
+msgstr "ערב"
+
+#, elixir-autogen, elixir-format
+msgid "Everything here can go into your days."
+msgstr "כל מה שכאן אפשר להכניס לימים שלכם."
+
+#, elixir-autogen, elixir-format
+msgid "I have here"
+msgstr "יש לי כאן"
+
+#, elixir-autogen, elixir-format
+msgid "If there is time left"
+msgstr "אם נשאר זמן"
+
+#, elixir-autogen, elixir-format
+msgid "If you do only one thing"
+msgstr "אם עושים רק דבר אחד"
+
+#, elixir-autogen, elixir-format
+msgid "If you have only one day"
+msgstr "אם יש רק יום אחד"
+
+#, elixir-autogen, elixir-format
+msgid "In your day: %{time}"
+msgstr "ביום שלכם: %{time}"
+
+#, elixir-autogen, elixir-format
+msgid "In your days: day %{n}, %{time}"
+msgstr "בימים שלכם: יום %{n}, %{time}"
+
+#, elixir-autogen, elixir-format
+msgid "Keep it there"
+msgstr "להשאיר שם"
+
+#, elixir-autogen, elixir-format
+msgid "Let it go"
+msgstr "לשחרר"
+
+#, elixir-autogen, elixir-format
+msgid "Midday"
+msgstr "צהריים"
+
+#, elixir-autogen, elixir-format
+msgid "More options in %{place}"
+msgstr "עוד אפשרויות ב-%{place}"
+
+#, elixir-autogen, elixir-format
+msgid "Morning"
+msgstr "בוקר"
+
+#, elixir-autogen, elixir-format
+msgid "My trip"
+msgstr "הטיול שלי"
+
+#, elixir-autogen, elixir-format
+msgid "Not for me, something else"
+msgstr "לא בשבילי, משהו אחר"
+
+#, elixir-autogen, elixir-format
+msgid "Not for you"
+msgstr "לא בשבילכם"
+
+#, elixir-autogen, elixir-format
+msgid "Put it in my days"
+msgstr "להכניס לימים שלי"
+
+#, elixir-autogen, elixir-format
+msgid "Ready days"
+msgstr "ימים מוכנים"
+
+#, elixir-autogen, elixir-format
+msgid "Saved. It comes in when you add a day."
+msgstr "נשמר. ייכנס כשתוסיפו יום."
+
+#, elixir-autogen, elixir-format
+msgid "That is everything %{poet} has logged here so far. More days fill in as %{poet} writes."
+msgstr "זה כל מה שנרשם כאן עד עכשיו. ימים נוספים יתמלאו עם הכתיבה של %{poet}."
+
+#, elixir-autogen, elixir-format
+msgid "The stops of your trip"
+msgstr "התחנות בטיול שלכם"
+
+#, elixir-autogen, elixir-format
+msgid "What to do at each stop of your trip, from %{poet}'s days there"
+msgstr "מה לעשות בכל תחנה בטיול, מתוך הימים של %{poet} שם"
+
+#, elixir-autogen, elixir-format
+msgid "You passed on everything %{poet} found here so far."
+msgstr "ויתרתם על כל מה שנמצא כאן עד עכשיו בחיפוש של %{poet}."
+
+#, elixir-autogen, elixir-format
+msgid "one day"
+msgid_plural "%{count} days"
+msgstr[0] "יום אחד"
+msgstr[1] "%{count} ימים"

@@ -16,7 +16,7 @@ defmodule TravelingPoetWeb.GuideState do
   import Phoenix.LiveView, only: [push_event: 3]
 
   alias TravelingPoet.{Bookmarks, Guide, Journal, Poets, Topics}
-  alias TravelingPoet.Guide.Place
+  alias TravelingPoet.Guide.{Place, TripPlan}
   alias TravelingPoet.Topics.Find
 
   @views ~w(map list itinerary)
@@ -49,6 +49,7 @@ defmodule TravelingPoetWeb.GuideState do
       |> assign_journeys()
       |> assign(:saved_view, saved?)
       |> assign_topic(if(saved?, do: nil, else: params["topic"]))
+      |> assign_trip_view(params)
 
     # A topic opens on its route: the drawing stands where the map does for
     # places, and a map asked for by URL lands there too.
@@ -140,11 +141,15 @@ defmodule TravelingPoetWeb.GuideState do
   def assign_places(socket),
     do: socket |> load_places() |> TravelingPoetWeb.GoogleMapsSaving.assign_ids()
 
-  defp load_places(%{assigns: %{saved_view: true}} = socket), do: assign_saved(socket)
+  defp load_places(%{assigns: %{saved_view: true}} = socket),
+    do: socket |> assign(:trip, nil) |> assign_saved()
+
+  defp load_places(%{assigns: %{trip_view: true}} = socket), do: assign_trip(socket)
   defp load_places(%{assigns: %{topic: %{} = _topic}} = socket), do: assign_finds(socket)
 
   defp load_places(socket) do
     %{poet: poet, stay: stay, filter: filter} = socket.assigns
+    socket = assign(socket, :trip, nil)
 
     all =
       poet.id
@@ -195,6 +200,7 @@ defmodule TravelingPoetWeb.GuideState do
       if filter == "all", do: all, else: Enum.filter(all, &(Find.group_for(&1.kind) == filter))
 
     socket
+    |> assign(:trip, nil)
     |> assign(:excursions, excursions)
     |> assign(:excursion, excursion)
     |> assign(:route, Topics.guide_diagram(topic, excursions, all_by_entry))
@@ -252,6 +258,125 @@ defmodule TravelingPoetWeb.GuideState do
     |> assign(:find_days, [])
     |> keep_selection()
   end
+
+  ## My trip (card-102)
+
+  # The route is the owner's plan, like topics and Saved: a public guide
+  # never shows it. With two stops or more it is where the guide opens,
+  # because a reader with a route came to ask "what do I do in each city";
+  # `?trip=0`, a topic, Saved, or a link to one place all step past it.
+  defp assign_trip_view(socket, params) do
+    stops =
+      if socket.assigns[:show_topics], do: Poets.route_stops(socket.assigns.poet), else: []
+
+    stops = if length(stops) >= 2, do: stops, else: []
+
+    on? =
+      stops != [] and not socket.assigns.saved_view and is_nil(socket.assigns.topic) and
+        params["trip"] != "0" and is_nil(params["place"])
+
+    socket
+    |> assign(:trip_stops, stops)
+    |> assign(:trip_view, on?)
+    |> assign(:trip_params, Map.take(params, ~w(stop days way)))
+  end
+
+  @doc """
+  The route, one stop picked: its ready days and its full list
+  (`Guide.TripPlan`), out of the places the poet published from the stays
+  that stop led to. Saved places go in first and passed ones are left out,
+  so the reader's two verdicts are the whole of the plan's state.
+  """
+  def assign_trip(socket) do
+    %{poet: poet, trip_stops: stops, trip_params: params, bookmarks: bookmarks} = socket.assigns
+
+    stays = Poets.list_path_points(poet.id)
+    by_stop = TripPlan.stays_by_stop(stops, stays)
+    current = Poets.current_path_point(poet.id)
+
+    places_by_stay =
+      poet.id |> Guide.list_places() |> Enum.group_by(& &1.path_point_id)
+
+    places_of = fn stop ->
+      by_stop
+      |> Map.get(stop.id, [])
+      |> Enum.flat_map(&Map.get(places_by_stay, &1.id, []))
+      |> Guide.dedupe_by_name()
+      |> TripPlan.candidates()
+    end
+
+    next = Enum.find(stops, &is_nil(&1.visited_at))
+
+    rows =
+      stops
+      |> Enum.with_index(1)
+      |> Enum.map(fn {stop, n} ->
+        here? =
+          current != nil and Enum.any?(Map.get(by_stop, stop.id, []), &(&1.id == current.id))
+
+        state =
+          cond do
+            here? -> :here
+            stop.visited_at -> :visited
+            next && next.id == stop.id -> :next
+            true -> :later
+          end
+
+        %{n: n, stop: stop, name: stop_name(stop), state: state, places: places_of.(stop)}
+      end)
+
+    picked =
+      Enum.find(rows, &(to_string(&1.stop.id) == params["stop"])) ||
+        Enum.find(rows, &(&1.state == :here and &1.places != [])) ||
+        rows |> Enum.filter(&(&1.places != [])) |> List.last() ||
+        List.first(rows)
+
+    saved? = fn p -> bookmarks != nil and Bookmarks.saved?(bookmarks, p) end
+    passed? = fn p -> bookmarks != nil and Bookmarks.passed?(bookmarks, p) end
+
+    {passed, open} = Enum.split_with(picked.places, passed?)
+    ranked = TripPlan.ranked(open, saved?)
+    days = trip_days(params["days"])
+    plan = TripPlan.days(ranked, days, saved?)
+
+    trip = %{
+      rows: rows,
+      row: picked,
+      days: days,
+      way: if(params["way"] == "note", do: "note", else: "days"),
+      plan: plan,
+      placed: TripPlan.placed(plan),
+      note: TripPlan.note(ranked),
+      passed: passed,
+      count: length(open)
+    }
+
+    socket
+    |> assign(:trip, trip)
+    |> assign(:media, media_for(picked.places))
+    |> assign(:counts, %{})
+    |> assign(:places, [])
+    |> assign(:days, [])
+    |> assign(:map_places, [])
+    |> assign(:unmapped, 0)
+    |> assign(:excursions, [])
+    |> assign(:excursion, nil)
+    |> assign(:route, nil)
+    |> assign(:finds, [])
+    |> assign(:find_days, [])
+    |> assign(:selected, nil)
+  end
+
+  defp trip_days(value) do
+    case Integer.parse(to_string(value)) do
+      {n, ""} -> n |> max(1) |> min(TripPlan.max_days())
+      _ -> 1
+    end
+  end
+
+  # "Krabi Province, Thailand" is "Krabi Province" on a button.
+  defp stop_name(stop),
+    do: stop.place_name |> String.split(",") |> List.first() |> String.trim()
 
   # How many days the reader asked Plan my days for; three until they say.
   defp plan_days(socket), do: Map.get(socket.assigns, :plan_days, 3)
@@ -348,6 +473,24 @@ defmodule TravelingPoetWeb.GuideState do
     %{view: view, filter: filter, stay: stay} = socket.assigns
     topic = socket.assigns[:topic]
     excursion = socket.assigns[:excursion]
+    trip = socket.assigns[:trip]
+
+    trip_query =
+      cond do
+        trip ->
+          %{
+            "trip" => "1",
+            "stop" => to_string(trip.row.stop.id),
+            "days" => to_string(trip.days),
+            "way" => trip.way
+          }
+
+        socket.assigns[:trip_stops] not in [nil, []] ->
+          %{"trip" => "0"}
+
+        true ->
+          %{}
+      end
 
     %{
       "view" => view,
@@ -357,7 +500,15 @@ defmodule TravelingPoetWeb.GuideState do
       "saved" => socket.assigns[:saved_view] && "1",
       "excursion" => excursion && to_string(excursion.id)
     }
+    |> Map.merge(trip_query)
     |> Map.merge(Map.new(overrides, fn {k, v} -> {to_string(k), to_string(v)} end))
+    |> then(fn query ->
+      # A guide with no route has no trip to step past: its URLs stay as
+      # they were.
+      if socket.assigns[:trip_stops] in [nil, []],
+        do: Map.drop(query, ~w(trip stop days way)),
+        else: query
+    end)
     |> Enum.reject(fn {_k, v} -> is_nil(v) or v == "" end)
   end
 end
