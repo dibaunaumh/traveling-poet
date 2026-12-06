@@ -281,6 +281,13 @@ defmodule TravelingPoetWeb.GuideState do
     |> assign(:trip_params, Map.take(params, ~w(stop days way)))
   end
 
+  # One row per place, and of a place logged on two days the log that has
+  # the drawing: the poet draws one of them (`Guide.PlaceDrawings`).
+  defp drawn_first(places) do
+    drawn = for p <- places, p.media_id, into: %{}, do: {TripPlan.key(p), p}
+    places |> Guide.dedupe_by_name() |> Enum.map(&Map.get(drawn, TripPlan.key(&1), &1))
+  end
+
   @doc """
   The route, one stop picked: its ready days and its full list
   (`Guide.TripPlan`), out of the places the poet published from the stays
@@ -301,7 +308,7 @@ defmodule TravelingPoetWeb.GuideState do
       by_stop
       |> Map.get(stop.id, [])
       |> Enum.flat_map(&Map.get(places_by_stay, &1.id, []))
-      |> Guide.dedupe_by_name()
+      |> drawn_first()
       |> TripPlan.candidates()
     end
 

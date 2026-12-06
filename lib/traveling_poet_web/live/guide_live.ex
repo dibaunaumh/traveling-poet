@@ -25,6 +25,8 @@ defmodule TravelingPoetWeb.GuideLive do
     if poet do
       if connected?(socket) do
         Phoenix.PubSub.subscribe(TravelingPoet.PubSub, "poet:#{poet.id}")
+        # Opening the guide is what says the reader wants its places drawn.
+        TravelingPoet.Guide.PlaceDrawings.guide_opened(user, poet)
       end
 
       # Topics are the owner's own; the public guide leaves this off.
@@ -157,6 +159,7 @@ defmodule TravelingPoetWeb.GuideLive do
   @impl true
   def handle_info({:guide_geocoded, _poet_id}, socket), do: {:noreply, reload(socket)}
   def handle_info({:journal_published, _id}, socket), do: {:noreply, reload(socket)}
+  def handle_info({:place_drawings, _poet_id}, socket), do: {:noreply, reload(socket)}
 
   def handle_info({:more_places, _entry_id, result}, socket) do
     poet = socket.assigns.poet

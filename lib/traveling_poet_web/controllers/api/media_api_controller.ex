@@ -21,7 +21,7 @@ defmodule TravelingPoetWeb.Api.MediaApiController do
         |> put_status(422)
         |> json(%{error: "content_type must be one of #{Enum.join(@allowed_content_types, ", ")}"})
 
-      not Usage.within_budget?(user, "image_gen") ->
+      not Usage.within_budget?(user, quota_kind(params)) ->
         conn |> put_status(429) |> json(%{error: "daily image quota reached"})
 
       true ->
@@ -48,7 +48,7 @@ defmodule TravelingPoetWeb.Api.MediaApiController do
       not TravelingPoet.Illustrations.configured?() ->
         conn |> put_status(503) |> json(%{error: "image generation is not configured"})
 
-      not Usage.within_budget?(user, "image_gen") ->
+      not Usage.within_budget?(user, quota_kind(params)) ->
         conn |> put_status(429) |> json(%{error: "daily image quota reached"})
 
       true ->
@@ -121,7 +121,7 @@ defmodule TravelingPoetWeb.Api.MediaApiController do
 
           case Journal.create_media(attrs) do
             {:ok, media} ->
-              Usage.record(user.id, "image_gen", %{metadata: %{"media_id" => media.id}})
+              Usage.record(user.id, quota_kind(params), %{metadata: %{"media_id" => media.id}})
 
               if media.kind == "poet_avatar" do
                 Poets.update_poet(poet, %{avatar_url: "/media/#{media.id}"})
@@ -237,6 +237,11 @@ defmodule TravelingPoetWeb.Api.MediaApiController do
       {:error, _} -> {:error, :bad_date}
     end
   end
+
+  # A place's drawing has its own daily count, apart from the page's
+  # drawings: a route's worth of places must not use up the main drawing.
+  defp quota_kind(%{"place_id" => id}) when not is_nil(id), do: "place_drawing"
+  defp quota_kind(_params), do: "image_gen"
 
   defp resolve_place(_poet, nil), do: {:ok, nil}
 

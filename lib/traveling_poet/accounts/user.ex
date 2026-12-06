@@ -21,6 +21,8 @@ defmodule TravelingPoet.Accounts.User do
     # Stamped (debounced) on every authenticated page load, so the admin
     # report can tell "quiet but here" from "gone".
     field :last_seen_at, :utc_datetime
+    # the last time they opened their own trip guide (Guide.PlaceDrawings)
+    field :guide_seen_at, :utc_datetime
 
     field :telegram_chat_id, :integer
     field :telegram_username, :string

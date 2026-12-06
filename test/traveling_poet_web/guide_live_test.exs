@@ -624,6 +624,34 @@ defmodule TravelingPoetWeb.GuideLiveTest do
       ])
     end
 
+    # Opening the guide is the signal that this reader wants its places
+    # drawn (Guide.PlaceDrawings); a public reader's visit says nothing.
+    test "opening their own guide is remembered", %{conn: conn} do
+      {user, poet, _lisbon, _porto} = trip_poet()
+      lisbon_places(poet)
+      assert is_nil(user.guide_seen_at)
+
+      {:ok, _view, _html} = live(signed_in(conn, user), ~p"/guide")
+
+      assert TravelingPoet.Repo.reload!(user).guide_seen_at
+    end
+
+    test "a place logged on two days shows the drawing either log has", %{conn: conn} do
+      {user, poet, _lisbon, _porto} = trip_poet()
+
+      seed_places(poet, [place("Castelo", %{"category" => "landmark", "poet_rating" => 5})],
+        entry_date: Date.add(Date.utc_today(), -1)
+      )
+
+      [again] = seed_places(poet, [place("Castelo", %{"category" => "landmark"})])
+      media = media_fixture(poet)
+      {:ok, _} = Guide.attach_media(again, media.id)
+
+      {:ok, view, _html} = live(signed_in(conn, user), ~p"/guide")
+
+      assert has_element?(view, ~s|#trip-slot-1-morning img[src="/media/#{media.id}"]|)
+    end
+
     test "a route owner's guide opens on the stop the poet is at, as a ready day", %{conn: conn} do
       {user, poet, lisbon, porto} = trip_poet()
       lisbon_places(poet)

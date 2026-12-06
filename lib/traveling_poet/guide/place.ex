@@ -49,6 +49,8 @@ defmodule TravelingPoet.Guide.Place do
     field :second_topic, :string
     field :place_type, :string
     field :topics_classified_at, :utc_datetime
+    # when the poet was asked to draw it (Guide.PlaceDrawings): once only
+    field :drawing_tried_at, :utc_datetime
 
     belongs_to :poet, TravelingPoet.Poets.Poet
     belongs_to :journal_entry, TravelingPoet.Journal.Entry

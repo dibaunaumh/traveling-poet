@@ -26,6 +26,11 @@ defmodule TravelingPoet.Usage do
     "book_pdf_attempt" => 0,
     "chat_turn" => 2,
     "image_gen" => 4,
+    # A drawing of a guide place (Guide.PlaceDrawings), about 4 cents at
+    # OpenRouter. Zero here, like the book: the cents budget also gates the
+    # daily run, and a catch-up of eight drawings must never cost the page.
+    "place_drawing" => 0,
+    "place_drawings_attempt" => 0,
     # the entry read aloud: about 7 cents at the 2026-10-15 eval's prices
     "narration" => 7,
     # the weekly look near the reader's home (NearHome): a few searches
@@ -91,6 +96,11 @@ defmodule TravelingPoet.Usage do
   defp cap("daily_run"), do: Application.get_env(:traveling_poet, :daily_runs_cap, 1)
   defp cap("chat_turn"), do: Application.get_env(:traveling_poet, :daily_chat_turns_cap, 50)
   defp cap("image_gen"), do: Application.get_env(:traveling_poet, :daily_image_cap, 6)
+
+  defp cap("place_drawing"),
+    do: Application.get_env(:traveling_poet, :daily_place_drawings_cap, 8)
+
+  defp cap("place_drawings_attempt"), do: 2
   defp cap("narration"), do: Application.get_env(:traveling_poet, :daily_narration_cap, 10)
   defp cap("near_home"), do: 1
 
