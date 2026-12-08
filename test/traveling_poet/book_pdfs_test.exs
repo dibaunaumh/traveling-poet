@@ -127,6 +127,28 @@ defmodule TravelingPoet.BookPdfsTest do
       assert Books.latest_ready_pdf(poet).id == pdf.id
     end
 
+    test "with a shared render sprite, a reader without a sprite still gets the PDF" do
+      Application.put_env(:traveling_poet, :book_render_sprite, "tpoet-book-render")
+      Application.put_env(:traveling_poet, :sprites_client, __MODULE__.MissingSprites)
+
+      on_exit(fn -> Application.delete_env(:traveling_poet, :book_render_sprite) end)
+
+      # an app-loop poet: no sprite at all
+      user = user_fixture(%{credits: 10})
+      poet = poet_fixture(user, %{name: "Ash"})
+      entry = published_entry_fixture(poet, %{title: "Fog"})
+      {:ok, _} = Journal.replace_sections(entry, [%{kind: "description", body: "Grey."}])
+
+      assert {:ok, pdf} = Books.request_pdf(user, poet)
+      assert %Pdf{status: "ready"} = PdfRenderer.run(pdf.id)
+
+      pdf_id = pdf.id
+      # created on first use, then printed there
+      assert_receive {:sprite_created, "tpoet-book-render"}
+      assert_receive {:pdf_start, "tpoet-book-render", ^pdf_id, _job}
+      assert_receive {:pdf_cleanup, "tpoet-book-render", ^pdf_id}
+    end
+
     test "a failed render keeps the error and the log", %{user: user, poet: poet} do
       Application.put_env(:traveling_poet, :fake_pdf_status, %{
         "state" => "failed",
@@ -206,5 +228,22 @@ defmodule TravelingPoet.BookPdfsTest do
     {:ok, pdf} = Books.request_pdf(user, poet)
     PdfRenderer.run(pdf.id)
     assert Books.pdf_keys(poet) == ["poets/#{poet.id}/books/book-#{pdf.id}.pdf"]
+  end
+
+  defmodule MissingSprites do
+    @moduledoc false
+    # The recorder, with no render sprite yet: creating one is reported.
+    defdelegate exec(name, cmd, opts \\ []), to: TravelingPoet.SpritesClientRecorder
+
+    def get_sprite(_name), do: {:error, {404, %{"error" => "not found"}}}
+
+    def create_sprite(name, _opts \\ []) do
+      send(
+        Application.get_env(:traveling_poet, :sprites_client_listener),
+        {:sprite_created, name}
+      )
+
+      {:ok, %{"name" => name}}
+    end
   end
 end

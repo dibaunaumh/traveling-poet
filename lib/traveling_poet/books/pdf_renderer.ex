@@ -1,6 +1,8 @@
 defmodule TravelingPoet.Books.PdfRenderer do
   @moduledoc """
-  Makes a PDF of the book on the poet's sprite and settles the row.
+  Makes a PDF of the book on a sprite and settles the row: the shared
+  render sprite when one is configured, else the poet's own
+  (`Books.Pdf.RenderSprite`).
 
   The app signs a render link for this one PDF (`Books.render_token/1`),
   presigns an upload URL for this one object, starts the render on the
@@ -13,7 +15,7 @@ defmodule TravelingPoet.Books.PdfRenderer do
 
   alias TravelingPoet.{Accounts, Books, Poets, Repo, SpriteHold}
   alias TravelingPoet.Books.Pdf
-  alias TravelingPoet.Books.Pdf.{SpriteRunner, Storage}
+  alias TravelingPoet.Books.Pdf.{RenderSprite, SpriteRunner, Storage}
   alias TravelingPoet.Books.Urls
 
   @poll_ms 5_000
@@ -28,12 +30,14 @@ defmodule TravelingPoet.Books.PdfRenderer do
   def run(pdf_id) do
     with %Pdf{status: "rendering"} = pdf <- Repo.get(Pdf, pdf_id),
          poet when not is_nil(poet) <- Poets.get_poet(pdf.poet_id),
-         %{sprite_name: sprite} = user when is_binary(sprite) <- Accounts.get_user(poet.user_id) do
+         %{} = user <- Accounts.get_user(poet.user_id),
+         sprite when is_binary(sprite) <- RenderSprite.name(user) do
       key = Storage.key(poet.id, pdf.id)
 
       result =
         SpriteHold.with_hold(sprite, "book-pdf", fn ->
-          with {:ok, upload_url} <- storage().upload_url(key),
+          with :ok <- RenderSprite.ensure(sprite),
+               {:ok, upload_url} <- storage().upload_url(key),
                :ok <-
                  runner().start(sprite, pdf.id, %{
                    url: "#{Urls.base()}/book/render/#{Books.render_token(pdf)}",
@@ -116,7 +120,7 @@ defmodule TravelingPoet.Books.PdfRenderer do
     pdf
   end
 
-  defp describe({:render_failed, nil}), do: "the render failed on the poet's machine"
+  defp describe({:render_failed, nil}), do: "the render failed on the render machine"
   defp describe({:render_failed, msg}), do: "the render failed: #{msg}"
   defp describe(:timed_out), do: "the render did not finish in time"
   defp describe(other), do: "could not start the render: #{inspect(other)}"
