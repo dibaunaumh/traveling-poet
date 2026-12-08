@@ -27,7 +27,7 @@ defmodule TravelingPoet.AppLoop.Shadow do
 
   import Ecto.Query
 
-  alias TravelingPoet.AppLoop.{Draft, Memory, Run, Runner}
+  alias TravelingPoet.AppLoop.{Memory, Run, Runner}
   alias TravelingPoet.Evals.Writing
   alias TravelingPoet.Evals.Writing.Days
   alias TravelingPoet.{Journal, Poets, Provisioner, Repo}
@@ -198,48 +198,8 @@ defmodule TravelingPoet.AppLoop.Shadow do
     end
   end
 
-  defp save(poet, date, inputs, result) do
-    %Run{}
-    |> Run.changeset(%{
-      poet_id: poet.id,
-      entry_date: date,
-      model: inputs.model,
-      status: result.status,
-      error: result.error && to_string(result.error),
-      page: page(result.draft),
-      steps: %{"items" => result.steps, "version" => @version, "nudges" => result.nudges},
-      model_calls: result.model_calls,
-      tool_calls: result.tool_calls,
-      malformed_calls: result.malformed_calls,
-      tool_errors: result.tool_errors,
-      tokens_in: result.tokens_in,
-      tokens_out: result.tokens_out,
-      cost: result.cost * 1.0,
-      ms: result.ms,
-      final_text: result.final_text,
-      trigger: inputs.trigger,
-      memory: inputs[:memory]
-    })
-    |> Repo.insert()
-  end
-
-  defp page(%Draft{} = d) do
-    entry = d.entry || %{}
-
-    %{
-      "title" => entry["title"],
-      "teaser" => entry["teaser"],
-      "entry" => entry,
-      "sections" => d.sections,
-      "places" => d.places,
-      "finds" => d.finds,
-      "quiz" => d.quiz,
-      "stay_areas" => d.stay_areas,
-      "media" => d.media,
-      "actions" => d.actions,
-      "published" => Draft.published?(d)
-    }
-  end
+  defp save(poet, date, inputs, result),
+    do: Run.record(poet.id, date, "shadow", inputs, result, %{"version" => @version})
 
   @doc "A poet's shadow runs, newest first."
   def runs(poet_id) do
