@@ -14,6 +14,10 @@ defmodule TravelingPoet.AppLoop.Draft do
       (`JournalApiController.missing_note/2`) for places, the drawing and a
       quiz, worked out from the draft, so a model that skipped a step is told
       the same thing a sprite poet is.
+    * `journal_put_quiz` is held to the endpoint's rules (`Quizzes.check/3`)
+      and refused with the endpoint's own reply, so a shadow quiz that cites
+      nothing must be fixed and sent again, as a sprite's must. The draft
+      keeps the quiz as it would be stored.
     * `generate_illustration` draws nothing (a drawing costs money and
       counts against the reader's daily image cap); it answers with a
       made-up media id. The grading leaves drawings out anyway.
@@ -24,12 +28,15 @@ defmodule TravelingPoet.AppLoop.Draft do
   "excursion", "quiz"), which decides what a published page must have.
   """
 
+  alias TravelingPoet.Quizzes
   alias TravelingPoetWeb.Api.JournalApiController
 
   @first_media_id 900_000_000
 
   defstruct entry_date: nil,
             day: nil,
+            # whose quiz material a quiz is checked against (Quizzes.check/3)
+            poet_id: nil,
             entry: nil,
             sections: [],
             places: [],
@@ -40,7 +47,8 @@ defmodule TravelingPoet.AppLoop.Draft do
             published_at: nil,
             actions: []
 
-  def new(entry_date, day), do: %__MODULE__{entry_date: to_string(entry_date), day: day}
+  def new(entry_date, day, poet_id \\ nil),
+    do: %__MODULE__{entry_date: to_string(entry_date), day: day, poet_id: poet_id}
 
   @doc "Whether the draft's page went out."
   def published?(%__MODULE__{published_at: at}), do: at != nil
@@ -118,11 +126,33 @@ defmodule TravelingPoet.AppLoop.Draft do
   def apply(draft, "journal_put_stay_areas", %{"areas" => areas}) when is_list(areas),
     do: {200, %{"ok" => true, "saved" => length(areas)}, %{draft | stay_areas: areas}}
 
-  def apply(draft, "journal_put_quiz", %{"questions" => qs} = args) when is_list(qs) do
-    with :ok <- same_day(draft, args["entry_date"]), :ok <- entry_exists(draft) do
-      {200, %{"ok" => true, "questions" => length(qs)}, %{draft | quiz: args}}
+  def apply(draft, "journal_put_quiz", args) do
+    with :ok <- same_day(draft, args["entry_date"]),
+         :ok <- entry_exists(draft),
+         :ok <- quiz_day(draft),
+         {:ok, notes, questions} <- check_quiz(draft, args) do
+      quiz = %{"notes" => notes, "questions" => Enum.map(questions, &stringify/1)}
+
+      {200,
+       %{
+         "ok" => true,
+         "questions" => length(questions),
+         "note" => "saved; now journal_publish #{draft.entry_date}"
+       }, %{draft | quiz: quiz}}
     else
-      {:error, reply} -> {422, reply, draft}
+      {:error, {:invalid, errors}} ->
+        {422,
+         %{
+           "error" => "the quiz was not saved",
+           "fix" => errors,
+           "note" => "fix each of these and send the whole quiz again"
+         }, draft}
+
+      {:error, {:status, status, reply}} ->
+        {status, reply, draft}
+
+      {:error, reply} ->
+        {422, reply, draft}
     end
   end
 
@@ -233,6 +263,26 @@ defmodule TravelingPoet.AppLoop.Draft do
     do: {:error, %{"error" => "no entry for #{d}; call journal_upsert_entry first"}}
 
   defp entry_exists(_draft), do: :ok
+
+  defp quiz_day(%{day: "quiz"}), do: :ok
+
+  defp quiz_day(_draft) do
+    {:error,
+     {:status, 409,
+      %{
+        "error" => "not a quiz day",
+        "note" =>
+          "the app decides quiz days (travel.day in get_poet_context); write today's page as usual"
+      }}}
+  end
+
+  defp check_quiz(%{poet_id: nil}, _args),
+    do: {:error, {:invalid, ["no poet to check the quiz against"]}}
+
+  defp check_quiz(draft, args),
+    do: Quizzes.check(draft.poet_id, Date.from_iso8601!(draft.entry_date), args)
+
+  defp stringify(map), do: Map.new(map, fn {k, v} -> {to_string(k), v} end)
 
   # A "null" title is blanked as the endpoint blanks it (`Journal.Blank`),
   # so a shadow page is graded as it would have been published: Beatrix's

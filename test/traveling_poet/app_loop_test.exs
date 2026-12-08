@@ -140,6 +140,76 @@ defmodule TravelingPoet.AppLoopTest do
       assert [%{"title" => nil, "body" => "Words."}] = d.sections
     end
 
+    test "a quiz is held to the endpoint's rules, and kept as it would be stored" do
+      user = agent_user_fixture()
+      poet = poet_fixture(user)
+
+      earlier =
+        published_entry_fixture(poet, %{
+          entry_date: Date.add(@date, -2),
+          place_name: "Taliouine, Morocco"
+        })
+
+      {:ok, _} =
+        Journal.replace_sections(earlier, [
+          %{
+            "kind" => "description",
+            "body" => "It takes about 150,000 crocus flowers to make one kilogram of saffron."
+          }
+        ])
+
+      [p] =
+        earlier
+        |> Journal.preload_entry()
+        |> Map.get(:sections)
+        |> Journal.Paragraphs.of_sections()
+
+      d = %{Draft.new(@date, "quiz", poet.id) | entry: %{"title" => "What stayed with you?"}}
+      notes = %{"high" => "Six for six.", "mid" => "Some stuck.", "low" => "That is why I write."}
+
+      question = %{
+        "kind" => "choice",
+        "prompt" => "How many flowers make a kilogram of saffron?",
+        "answer" => "c",
+        "aside" => "Picked by hand before dawn."
+      }
+
+      # the key on the right option, not the question: Nam's 2026-12-07 shadow
+      on_option =
+        Map.put(question, "options", [
+          %{"text" => "15,000"},
+          %{"text" => "50,000"},
+          %{"text" => "150,000", "source_key" => p.key}
+        ])
+
+      quiz = fn qs -> %{"entry_date" => "2026-11-18", "notes" => notes, "questions" => qs} end
+
+      assert {422, %{"error" => "the quiz was not saved", "fix" => fix}, ^d} =
+               Draft.apply(d, "journal_put_quiz", quiz.(List.duplicate(on_option, 4)))
+
+      assert Enum.any?(fix, &(&1 =~ "question 1: source_key must be"))
+      assert Draft.missing(d) == ["quiz"]
+
+      cited =
+        question
+        |> Map.put("options", ["15,000", "50,000", "150,000"])
+        |> Map.put("source_key", p.key)
+
+      assert {200, %{"ok" => true, "questions" => 4}, d} =
+               Draft.apply(d, "journal_put_quiz", quiz.(List.duplicate(cited, 4)))
+
+      assert %{"notes" => ^notes, "questions" => [stored | _]} = d.quiz
+      assert stored["answer_id"] == "c" and stored["source_entry_id"] == earlier.id
+      assert Enum.map(stored["options"], & &1["id"]) == ~w(a b c)
+      assert Draft.missing(d) == []
+
+      # only on a day the app made a quiz day
+      stay = %{d | day: "stay", quiz: nil}
+
+      assert {409, %{"error" => "not a quiz day"}, _} =
+               Draft.apply(stay, "journal_put_quiz", quiz.(List.duplicate(cited, 4)))
+    end
+
     test "a write for another day is refused, never let through" do
       d = Draft.new(@date, "stay")
 
