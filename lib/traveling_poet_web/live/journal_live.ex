@@ -30,7 +30,7 @@ defmodule TravelingPoetWeb.JournalLive do
   }
 
   alias TravelingPoet.Journal.Marker
-  alias TravelingPoet.{ChatTurn, Preferences, SpriteHold, SpriteUploads, SpritesClient, Usage}
+  alias TravelingPoet.{ChatAttachments, ChatTurn, Preferences, SpriteHold, SpritesClient, Usage}
   alias TravelingPoet.{Guide, Topics}
   alias TravelingPoet.Journal.{EntryBundle, Paragraphs, Spreads}
   alias TravelingPoet.Reading
@@ -2009,8 +2009,6 @@ defmodule TravelingPoetWeb.JournalLive do
   end
 
   defp consume_and_dispatch_attachment(socket, message) do
-    user = socket.assigns.user
-    sprite_name = user.sprite_name
     entries = socket.assigns.uploads.chat_attachment.entries
 
     cond do
@@ -2035,40 +2033,36 @@ defmodule TravelingPoetWeb.JournalLive do
         {:noreply, socket}
 
       true ->
-        do_consume_and_dispatch(socket, message, sprite_name)
+        do_consume_and_dispatch(socket, message)
     end
   end
 
-  defp do_consume_and_dispatch(socket, message, sprite_name) do
+  # The file stays in the app: its text goes to the poet inside the message
+  # (ChatAttachments), so it reads the same whether the poet has a sprite.
+  defp do_consume_and_dispatch(socket, message) do
     user = socket.assigns.user
 
     [result | _] =
       consume_uploaded_entries(socket, :chat_attachment, fn %{path: path}, entry ->
-        case SpriteUploads.push_to_workspace(sprite_name, path, entry.client_name) do
-          {:ok, info} -> {:ok, info}
+        case ChatAttachments.read(path, entry.client_name, entry.client_type) do
+          {:ok, file} -> {:ok, file}
           {:error, reason} -> {:postpone, reason}
         end
       end) ++ [nil]
 
     case result do
-      %{sprite_path: sprite_path, filename: filename, size: size} ->
-        augmented = build_augmented_message(message, sprite_path, size)
-
+      %{filename: filename} = file ->
         {:ok, msg} =
           Chat.create_message(%{
             user_id: user.id,
             role: "user",
-            content: message_or_marker(message, sprite_path),
-            attachments: %{
-              "files" => [
-                %{"filename" => filename, "size" => size, "sprite_path" => sprite_path}
-              ]
-            }
+            content: message_or_marker(message, filename),
+            attachments: %{"files" => [ChatAttachments.chip(file)]}
           })
 
         send_update(ChatSidebarComponent, id: "chat-sidebar", append_user_message: msg)
 
-        dispatch_to_gateway(socket, augmented)
+        dispatch_to_gateway(socket, ChatAttachments.for_poet(message, file))
 
       nil ->
         send_update(ChatSidebarComponent,
@@ -2080,21 +2074,8 @@ defmodule TravelingPoetWeb.JournalLive do
     end
   end
 
-  defp message_or_marker("", sprite_path), do: "[Uploaded file: #{sprite_path}]"
-  defp message_or_marker(text, _sprite_path), do: text
-
-  defp build_augmented_message(text, sprite_path, size) do
-    marker = "[Uploaded file: #{sprite_path} (size: #{format_bytes(size)})]"
-
-    case String.trim(text) do
-      "" -> marker
-      _ -> "#{text}\n\n#{marker}"
-    end
-  end
-
-  defp format_bytes(bytes) when bytes < 1024, do: "#{bytes} B"
-  defp format_bytes(bytes) when bytes < 1024 * 1024, do: "#{Float.round(bytes / 1024, 1)} KB"
-  defp format_bytes(bytes), do: "#{Float.round(bytes / (1024 * 1024), 1)} MB"
+  defp message_or_marker("", filename), do: "[Attached file: #{filename}]"
+  defp message_or_marker(text, _filename), do: text
 
   defp connect_gateway_socket(user) do
     case GatewaySocketSupervisor.ensure_connected(user) do
