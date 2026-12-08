@@ -75,7 +75,7 @@ defmodule TravelingPoet.AppLoop.Runner do
       inputs: inputs,
       opts: opts,
       shadow?: shadow?,
-      draft: Draft.new(inputs.entry_date, inputs[:day]),
+      draft: Draft.new(inputs.entry_date, inputs[:day], inputs[:poet] && inputs.poet.id),
       messages: [
         %{role: "system", content: system_prompt(inputs)},
         %{role: "user", content: inputs.trigger}

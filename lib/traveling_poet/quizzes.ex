@@ -514,10 +514,20 @@ defmodule TravelingPoet.Quizzes do
   def put(%Poet{} = poet, %Entry{} = entry, params) do
     with {:ok, quiz} <- quiz_for_entry(poet, entry),
          :ok <- unanswered(quiz),
-         {:ok, notes, questions} <- validate(poet, entry, params) do
+         {:ok, notes, questions} <- validate(poet.id, entry.entry_date, params) do
       save(quiz, entry, notes, questions)
     end
   end
+
+  @doc """
+  Checks a quiz by the rules `put/3` applies, and saves nothing:
+  `{:ok, notes, questions}` (the questions as they would be stored) or
+  `{:error, {:invalid, [message]}}`. The app loop's shadow draft
+  (`AppLoop.Draft`) uses it, so a shadow quiz is held to the same rules as
+  a sprite's; without it the shadow accepted quizzes the endpoint refuses.
+  """
+  def check(poet_id, %Date{} = date, params) when is_integer(poet_id),
+    do: validate(poet_id, date, params)
 
   defp quiz_for_entry(poet, entry) do
     cond do
@@ -567,9 +577,9 @@ defmodule TravelingPoet.Quizzes do
 
   ## Validation
 
-  defp validate(poet, entry, params) do
-    known = known_paragraphs(poet.id, entry.entry_date)
-    drawings = known_drawings(poet.id, entry.entry_date)
+  defp validate(poet_id, date, params) do
+    known = known_paragraphs(poet_id, date)
+    drawings = known_drawings(poet_id, date)
     {notes, note_errors} = validate_notes(params["notes"])
 
     raw = params["questions"]
