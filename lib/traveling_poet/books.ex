@@ -251,7 +251,7 @@ defmodule TravelingPoet.Books do
     cond do
       not pdf_enabled?(user) -> {:blocked, :pdf_disabled}
       manuscript.chapters == [] -> {:blocked, :empty}
-      not user.sprite_provisioned or is_nil(user.sprite_name) -> {:blocked, :no_sprite}
+      is_nil(Pdf.RenderSprite.name(user)) -> {:blocked, :no_sprite}
       match?(%Pdf{status: "rendering"}, current_pdf(poet)) -> {:blocked, :already_rendering}
       not Usage.within_budget?(user, @pdf_attempt_kind) -> {:blocked, :daily_cap}
       composing?(poet) -> {:blocked, :poet_busy}

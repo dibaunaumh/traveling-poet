@@ -295,6 +295,10 @@ config :traveling_poet,
   book_pdf_enabled:
     if(config_env() == :test, do: "all", else: System.get_env("BOOK_PDF_ENABLED") || "admins"),
   daily_book_pdf_cap: String.to_integer(System.get_env("DAILY_BOOK_PDF_CAP") || "4"),
+  # One app-owned sprite that prints every PDF (Books.Pdf.RenderSprite), so
+  # a poet without a sprite keeps its PDF; unset, each poet's own sprite.
+  book_render_sprite:
+    if(config_env() == :test, do: nil, else: System.get_env("BOOK_RENDER_SPRITE")),
   daily_book_compose_cap:
     if(config_env() == :test,
       do: 2,
