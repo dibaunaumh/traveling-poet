@@ -29,6 +29,10 @@ defmodule TravelingPoet.AppLoop.Live do
   `Runner.run/2`; `:date` and `:now` pin the day in tests.
   """
   def run(user, poet, plan, opts \\ []) do
+    TravelingPoet.AppLoop.TurnLock.run(poet.id, fn -> locked_run(user, poet, plan, opts) end)
+  end
+
+  defp locked_run(user, poet, plan, opts) do
     date = Keyword.get(opts, :date, Date.utc_today())
     inputs = Inputs.live(user, poet, plan, date, Keyword.take(opts, [:now]))
 

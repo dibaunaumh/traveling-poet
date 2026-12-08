@@ -39,7 +39,8 @@ defmodule TravelingPoet.AppLoop.Runner do
   `memory` (the memory block, appended to the system prompt; optional),
   `until_published` (default true: a reply without tool calls before the
   page is out gets an app note; false for a turn that owes no page, which
-  then ends "done") and `nudge` (that note, when not the daily one).
+  then ends "done"), `nudge` (that note, when not the daily one) and
+  `history` (a chat turn's recent messages, before the trigger).
   """
 
   require Logger
@@ -80,10 +81,9 @@ defmodule TravelingPoet.AppLoop.Runner do
       opts: opts,
       shadow?: shadow?,
       draft: Draft.new(inputs.entry_date, inputs[:day], inputs[:poet] && inputs.poet.id),
-      messages: [
-        %{role: "system", content: system_prompt(inputs)},
-        %{role: "user", content: inputs.trigger}
-      ],
+      messages:
+        [%{role: "system", content: system_prompt(inputs)}] ++
+          (inputs[:history] || []) ++ [%{role: "user", content: inputs.trigger}],
       steps: [],
       model_calls: 0,
       nudges: 0,

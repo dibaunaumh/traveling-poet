@@ -31,6 +31,7 @@ defmodule TravelingPoetWeb.JournalLive do
 
   alias TravelingPoet.Journal.Marker
   alias TravelingPoet.{ChatAttachments, ChatTurn, Preferences, SpriteHold, SpritesClient, Usage}
+  alias TravelingPoet.AppLoop.{Live, WebChat}
   alias TravelingPoet.{Guide, Topics}
   alias TravelingPoet.Journal.{EntryBundle, Paragraphs, Spreads}
   alias TravelingPoet.Reading
@@ -73,7 +74,8 @@ defmodule TravelingPoetWeb.JournalLive do
             # A reply that lands while this page is open needs no notification
             ChatTurn.reader_present(user.id)
 
-            if user.sprite_provisioned do
+            # A poet in the app loop has no sprite to hold awake (card-148).
+            if user.sprite_provisioned and not Live.enabled?(poet) do
               Process.send_after(self(), :keepalive, @keepalive_interval_ms)
             end
 
@@ -84,7 +86,7 @@ defmodule TravelingPoetWeb.JournalLive do
             Process.send_after(self(), :setup_refresh, @setup_refresh_ms)
 
             if user.sprite_provisioned && user.sprite_url && user.gateway_token &&
-                 user.device_public_key do
+                 user.device_public_key && not Live.enabled?(poet) do
               connect_gateway_socket(user)
             end
           end
@@ -793,7 +795,8 @@ defmodule TravelingPoetWeb.JournalLive do
     socket = socket |> mark_activity() |> assign(:last_sent, message)
 
     cond do
-      !(user.sprite_url && user.gateway_token) ->
+      # a poet in the app loop needs no sprite to answer
+      not loop_poet?(socket) and !(user.sprite_url && user.gateway_token) ->
         send_update(ChatSidebarComponent,
           id: "chat-sidebar",
           stream_error: dgettext("journal", "Your poet isn't ready yet.")
@@ -1881,11 +1884,15 @@ defmodule TravelingPoetWeb.JournalLive do
 
   defp refresh_hold(%{assigns: %{user: %{sprite_name: name}, keepalive_task: task}} = socket)
        when is_binary(name) and name != "" do
-    Task.start(fn -> SpriteHold.put(name, task, @keepalive_task_expire) end)
-    assign(socket, :hold_live, true)
+    if loop_poet?(socket), do: socket, else: put_hold(socket, name, task)
   end
 
   defp refresh_hold(socket), do: socket
+
+  defp put_hold(socket, name, task) do
+    Task.start(fn -> SpriteHold.put(name, task, @keepalive_task_expire) end)
+    assign(socket, :hold_live, true)
+  end
 
   defp release_hold(%{assigns: %{hold_live: true, user: user, keepalive_task: task}} = socket) do
     Task.start(fn -> SpriteHold.delete(user.sprite_name, task) end)
@@ -1980,6 +1987,29 @@ defmodule TravelingPoetWeb.JournalLive do
   end
 
   defp dispatch_to_gateway(socket, message) do
+    if loop_poet?(socket),
+      do: dispatch_to_loop(socket, message),
+      else: dispatch_to_sprite(socket, message)
+  end
+
+  defp loop_poet?(socket), do: Live.enabled?(socket.assigns[:poet] || %{settings: nil})
+
+  # A poet in the app loop answers in the app, with no sprite (card-148).
+  defp dispatch_to_loop(socket, message) do
+    user = socket.assigns.user
+
+    WebChat.send_message(
+      user,
+      socket.assigns.poet,
+      TravelingPoet.Asks.frame_reply(user.id, message),
+      record_as: message,
+      reply_to: self()
+    )
+
+    {:noreply, socket |> assign(:last_sent, message) |> mark_activity()}
+  end
+
+  defp dispatch_to_sprite(socket, message) do
     user = socket.assigns.user
     socket = socket |> assign(:last_sent, message) |> ensure_gateway_connected()
     pid = socket.assigns.gateway_socket_pid

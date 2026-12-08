@@ -5,7 +5,7 @@ defmodule TravelingPoet.Telegram.Poller do
 
     * `/start <token>` — completes pairing (Telegram.Pairing)
     * anything else from a paired chat — relayed to the user's poet via
-      AgentSession; the reply is sent back to the same chat
+      PoetTurn (its sprite, or the app loop); the reply is sent back to the same chat
 
   Enabled only when TELEGRAM_BOT_TOKEN is set. Single-instance by design
   (two pollers would compete for updates) — the app runs on one machine.
@@ -19,7 +19,7 @@ defmodule TravelingPoet.Telegram.Poller do
   use Gettext, backend: TravelingPoetWeb.Gettext
   require Logger
 
-  alias TravelingPoet.{Accounts, AgentSession, Locale, Poets, Usage}
+  alias TravelingPoet.{Accounts, Locale, Poets, Usage}
   alias TravelingPoet.Telegram.{Client, Pairing}
 
   @poll_timeout_s 25
@@ -117,7 +117,11 @@ defmodule TravelingPoet.Telegram.Poller do
             Task.start(fn ->
               framed = TravelingPoet.Asks.frame_reply(user.id, text)
 
-              case AgentSession.run(user, framed, channel: "telegram", record_as: text) do
+              case TravelingPoet.PoetTurn.run(user, framed,
+                     channel: "telegram",
+                     record_as: text,
+                     chat: true
+                   ) do
                 {:ok, ""} ->
                   say(chat_id, user, fn -> reply(:lost_in_thought) end)
 
