@@ -11,7 +11,7 @@ defmodule TravelingPoet.Markers.Delivery do
   State lives entirely in the database, the `FirstEntry` shape: `due/1` is a
   pure query, `claim/2` records the attempt and stamps `sent_at` BEFORE the
   turn is dispatched (a crash then loses one digest rather than looping), and
-  `dispatch/2` fires `AgentSession`. `sweep/1` chains them and is what the
+  `dispatch/2` fires `PoetTurn`. `sweep/1` chains them and is what the
   watchdog calls.
 
   The trigger goes over channel "system", which hides it from the chat
@@ -25,7 +25,7 @@ defmodule TravelingPoet.Markers.Delivery do
 
   import Ecto.Query
 
-  alias TravelingPoet.{Accounts, AgentSession, Credits, Journal, Markers, Repo, Usage}
+  alias TravelingPoet.{Accounts, Credits, Journal, Markers, Repo, Usage}
   alias TravelingPoet.Accounts.User
   alias TravelingPoet.Journal.{Entry, Marker}
   alias TravelingPoet.Poets.Poet
@@ -96,7 +96,7 @@ defmodule TravelingPoet.Markers.Delivery do
     Task.start(fn ->
       Logger.info("Markers.Delivery: firing #{@trigger} for user #{user.id}")
 
-      case AgentSession.run(user, message,
+      case TravelingPoet.PoetTurn.run(user, message,
              channel: "system",
              reply_timeout_ms: @reply_timeout_ms
            ) do

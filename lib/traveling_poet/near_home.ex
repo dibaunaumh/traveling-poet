@@ -190,7 +190,7 @@ defmodule TravelingPoet.NearHome do
       # The cap and the busy window both read this row: it must be written.
       {:ok, _} = Usage.record(user.id, @usage_kind)
       note = note(user, poet, Date.utc_today())
-      session = Application.get_env(:traveling_poet, :agent_session, TravelingPoet.AgentSession)
+      session = Application.get_env(:traveling_poet, :agent_session, TravelingPoet.PoetTurn)
 
       # Pages open elsewhere show the wait (and its end) too.
       Phoenix.PubSub.broadcast(TravelingPoet.PubSub, "user:#{user.id}", {:near_home, :looking})

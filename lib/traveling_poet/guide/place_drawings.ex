@@ -143,7 +143,7 @@ defmodule TravelingPoet.Guide.PlaceDrawings do
       {:ok, _} = Usage.record(user.id, @attempt_kind, %{metadata: %{"places" => length(places)}})
       mark_tried(places, now)
       note = note(places)
-      session = Application.get_env(:traveling_poet, :agent_session, TravelingPoet.AgentSession)
+      session = Application.get_env(:traveling_poet, :agent_session, TravelingPoet.PoetTurn)
       reply_to = Keyword.get(opts, :reply_to)
 
       Task.start(fn ->

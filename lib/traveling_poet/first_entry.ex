@@ -12,7 +12,7 @@ defmodule TravelingPoet.FirstEntry do
 
   So the kickoff moved server-side and became outcome-based:
 
-    * it runs through `AgentSession`, like the daily run, so no browser needs
+    * it runs through `PoetTurn` (a sprite or the app loop), so no browser needs
       to be open,
     * `agent_onboarded_at` is stamped when the agent's turn actually
       COMPLETES, not when the message is sent — a stamp on send meant one
@@ -28,7 +28,7 @@ defmodule TravelingPoet.FirstEntry do
 
   import Ecto.Query
 
-  alias TravelingPoet.{Accounts, AgentSession, Journal, Poets, Provisioner, Repo, Usage}
+  alias TravelingPoet.{Accounts, Journal, Poets, Provisioner, Repo, Usage}
   alias TravelingPoet.Poets.Poet
   alias TravelingPoet.Usage.UsageEvent
 
@@ -117,7 +117,7 @@ defmodule TravelingPoet.FirstEntry do
     started_at = DateTime.utc_now() |> DateTime.truncate(:second)
     Logger.info("FirstEntry: firing #{@trigger} for user #{user.id} (poet #{poet.id})")
 
-    case AgentSession.run(user, @trigger,
+    case TravelingPoet.PoetTurn.run(user, @trigger,
            channel: "system",
            reply_timeout_ms: @reply_timeout_ms
          ) do

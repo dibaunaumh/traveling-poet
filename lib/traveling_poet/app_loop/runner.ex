@@ -36,7 +36,10 @@ defmodule TravelingPoet.AppLoop.Runner do
   go to), `model`, `system`, `trigger`, `entry_date`, `context` (a frozen
   `get_poet_context` answer, as text, or nil to read the live one), `files`
   (workspace path => content, for the `read` tool), `day` (travel.day) and
-  `memory` (the memory block, appended to the system prompt; optional).
+  `memory` (the memory block, appended to the system prompt; optional),
+  `until_published` (default true: a reply without tool calls before the
+  page is out gets an app note; false for a turn that owes no page, which
+  then ends "done") and `nudge` (that note, when not the daily one).
   """
 
   require Logger
@@ -120,12 +123,15 @@ defmodule TravelingPoet.AppLoop.Runner do
             state = %{state | messages: state.messages ++ [assistant_message(msg)]}
 
             cond do
-              calls == [] and not published?(state) and
+              calls == [] and Map.get(state.inputs, :until_published, true) and
+                not published?(state) and
                   state.nudges < Keyword.get(state.opts, :nudges, 2) ->
                 %{
                   state
                   | nudges: state.nudges + 1,
-                    messages: state.messages ++ [%{role: "user", content: @nudge}]
+                    messages:
+                      state.messages ++
+                        [%{role: "user", content: state.inputs[:nudge] || @nudge}]
                 }
                 |> loop()
 
@@ -398,9 +404,19 @@ defmodule TravelingPoet.AppLoop.Runner do
 
     {status, error} =
       case state[:stop] do
-        nil -> {if(published?, do: "published", else: "unpublished"), nil}
-        {_kind, reason} when published? -> {"published", reason}
-        {kind, reason} -> {kind, reason}
+        nil ->
+          cond do
+            # a turn that owes no page (a revision, a chat, an app job)
+            not Map.get(state.inputs, :until_published, true) -> {"done", nil}
+            published? -> {"published", nil}
+            true -> {"unpublished", nil}
+          end
+
+        {_kind, reason} when published? ->
+          {"published", reason}
+
+        {kind, reason} ->
+          {kind, reason}
       end
 
     %{
