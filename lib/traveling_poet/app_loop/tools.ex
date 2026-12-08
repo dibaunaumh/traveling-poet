@@ -19,18 +19,19 @@ defmodule TravelingPoet.AppLoop.Tools do
       the app-side stand-in for what a sprite poet carries in its long
       conversation. Only app-side runs have them; sprites are unchanged.
 
-  `@not_offered` lists plugin tools a daily run has no use for. A new
+  `@not_offered` lists plugin tools the loop has no use for. A new
   plugin tool must be routed or listed there (`app_loop_tools_test.exs`).
   """
 
   alias TravelingPoet.Provisioner
 
+  @matter ~w(dedication foreword epilogue chapter_openers pull_quotes)
+
   @reads ~w(get_conversation_memory get_poet_context get_feedback journal_get_entry
             find_reference_photos get_book_context)
 
-  # Uploading a file from the sprite's disk has no meaning without a disk;
-  # the book has its own skill and its own turn.
-  @not_offered ~w(journal_upload_illustration book_put_matter)
+  # Uploading a file from the sprite's disk has no meaning without a disk.
+  @not_offered ~w(journal_upload_illustration)
 
   @builtins [
     %{
@@ -160,6 +161,7 @@ defmodule TravelingPoet.AppLoop.Tools do
       "journal_publish" -> {:post, entry_path(date, "/publish"), %{}}
       "journal_get_entry" -> {:get, entry_path(date, ""), nil}
       "get_book_context" -> {:get, "/api/agent/book_context" <> chapter(args), nil}
+      "book_put_matter" -> {:put, "/api/agent/book/matter", take(args, @matter)}
       _ -> nil
     end
   end

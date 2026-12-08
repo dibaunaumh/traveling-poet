@@ -116,6 +116,8 @@ defmodule TravelingPoet.AppLoop.Runner do
         Map.put(state, :stop, {"limit", "deadline passed"})
 
       true ->
+        state = fit(state)
+
         case chat(state) do
           {:ok, msg, usage} ->
             state = count_usage(state, usage)
@@ -147,6 +149,44 @@ defmodule TravelingPoet.AppLoop.Runner do
         end
     end
   end
+
+  # A long turn reads more than one model call can hold: composing a book
+  # reads every chapter of the journey (Hilma's: 43 chapters, 100 pages).
+  # OpenClaw compacts a long conversation; the loop drops the oldest tool
+  # results instead, once the conversation passes `:context_chars`, keeping
+  # the last `@kept_results` whole. The poet has written from them already,
+  # and can call again for one it still needs.
+  @context_chars 300_000
+  @kept_results 6
+  @dropped ~s({"omitted":"This earlier result was dropped to keep the turn within its context. Call the tool again if you still need it."})
+
+  defp fit(state) do
+    budget = Keyword.get(state.opts, :context_chars, @context_chars)
+
+    if size(state.messages) <= budget do
+      state
+    else
+      tool_at =
+        state.messages
+        |> Enum.with_index()
+        |> Enum.filter(fn {m, _} -> m[:role] == "tool" and m[:content] != @dropped end)
+        |> Enum.map(&elem(&1, 1))
+
+      droppable = Enum.drop(tool_at, -@kept_results)
+      %{state | messages: drop_until(state.messages, droppable, budget)}
+    end
+  end
+
+  defp drop_until(messages, [], _budget), do: messages
+
+  defp drop_until(messages, [i | rest], budget) do
+    if size(messages) <= budget,
+      do: messages,
+      else: messages |> List.update_at(i, &%{&1 | content: @dropped}) |> drop_until(rest, budget)
+  end
+
+  # What the model is sent, tool calls' arguments included.
+  defp size(messages), do: messages |> Jason.encode!() |> byte_size()
 
   # A shadow page goes out in its draft; a live one in the journal, so a live
   # run asks the journal (its draft never sees a write).
