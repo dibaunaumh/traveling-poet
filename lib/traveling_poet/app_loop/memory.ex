@@ -91,9 +91,11 @@ defmodule TravelingPoet.AppLoop.Memory do
       marked(marks, reactions, start),
       favourites(marks, reactions, recent_ids, start),
       journey(poet, entry_date, recent_ids, start),
-      chat(user, before),
+      # a chat turn has the chat as real messages instead (Conversation)
+      if(Keyword.get(opts, :chat, true), do: chat(user, before)),
       notebook(poet, entry_date)
     ]
+    |> Enum.reject(&is_nil/1)
     |> Enum.join("\n\n")
   end
 

@@ -23,14 +23,19 @@ defmodule TravelingPoet.AppLoop.Turn do
       memory block; the poet can still call `get_conversation_memory`.
 
   Options are `AgentSession.run/3`'s: `:channel`, `:persist`, `:record_as`,
-  `:reply_timeout_ms` and `:session_key`. Every turn is an `app_loop_runs`
+  `:reply_timeout_ms` and `:session_key`; and `:chat` (a reader's message:
+  the recent chat as real messages, `AppLoop.Conversation`, instead of the
+  chat section of the memory) and `:record_user` (false when the caller
+  saved the reader's message already).
+
+  A poet's turns run one at a time (`AppLoop.TurnLock`), as on a sprite. Every turn is an `app_loop_runs`
   row with mode "live" and `steps["turn"]` naming its kind.
   """
 
   require Logger
 
   alias TravelingPoet.{Chat, Provisioner}
-  alias TravelingPoet.AppLoop.{Inputs, Memory, Run, Runner}
+  alias TravelingPoet.AppLoop.{Conversation, Inputs, Memory, Run, Runner, TurnLock}
   alias TravelingPoet.Evals.Writing
 
   @standing ~w(instructions.md AGENTS.md IDENTITY.md USER.md)
@@ -59,11 +64,18 @@ defmodule TravelingPoet.AppLoop.Turn do
   end
 
   def run(user, poet, message, opts \\ []) do
+    TurnLock.run(poet.id, fn -> locked_run(user, poet, message, opts) end)
+  end
+
+  defp locked_run(user, poet, message, opts) do
     channel = Keyword.get(opts, :channel, "system")
     persist? = Keyword.get(opts, :persist, true)
+    chat? = Keyword.get(opts, :chat, false)
+    record = Keyword.get(opts, :record_as, message)
     shape = shape(message)
     date = Keyword.get(opts, :date, Date.utc_today())
     files = Inputs.files(user, poet)
+    now = DateTime.utc_now()
 
     inputs = %{
       user: user,
@@ -78,21 +90,19 @@ defmodule TravelingPoet.AppLoop.Turn do
       memory:
         if(opts[:session_key],
           do: nil,
-          else: Memory.block(poet, user, date, before: DateTime.utc_now())
+          else: Memory.block(poet, user, date, before: now, chat: not chat?)
         ),
+      # a chat turn sees the recent exchange as it happened (Conversation)
+      history: if(chat?, do: Conversation.history(user.id, now, drop_last: record), else: []),
       until_published: shape.publish?,
       nudge: if(shape.kind == "onboard", do: @onboard_nudge)
     }
 
-    TravelingPoet.AiC.turn_requested(user, channel, Keyword.get(opts, :record_as, message))
+    TravelingPoet.AiC.turn_requested(user, channel, record)
 
-    if persist? do
-      Chat.create_message(%{
-        user_id: user.id,
-        role: "user",
-        content: Keyword.get(opts, :record_as, message),
-        channel: channel
-      })
+    # The web chat saves the reader's message itself, before the turn.
+    if persist? and Keyword.get(opts, :record_user, true) do
+      Chat.create_message(%{user_id: user.id, role: "user", content: record, channel: channel})
     end
 
     runner_opts =
@@ -106,7 +116,7 @@ defmodule TravelingPoet.AppLoop.Turn do
     {:ok, _} =
       Run.record(poet.id, date, "live", inputs, result, %{
         "version" => TravelingPoet.AppLoop.Shadow.version(),
-        "turn" => shape.kind
+        "turn" => if(chat?, do: "chat", else: shape.kind)
       })
 
     reply = result.final_text || ""
