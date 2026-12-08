@@ -347,7 +347,7 @@ defmodule TravelingPoetWeb.Api.JournalApiController do
   response; the rest are saved. Refusing the whole list over one bad URL would
   cost the reader eight good recommendations to punish one.
   """
-  def put_places(conn, %{"date" => date_str, "places" => places}) when is_list(places) do
+  def put_places(conn, %{"date" => date_str, "places" => places} = params) when is_list(places) do
     with_poet_and_date(conn, date_str, fn poet, date ->
       case Journal.get_entry(poet.id, date) do
         nil ->
@@ -356,7 +356,7 @@ defmodule TravelingPoetWeb.Api.JournalApiController do
           |> json(%{error: "no entry for #{date_str}; call journal_upsert_entry first"})
 
         entry ->
-          do_put_places(conn, poet, entry, places)
+          do_put_places(conn, poet, entry, places, params["replace"] in [true, "true"])
       end
     end)
   end
@@ -403,7 +403,7 @@ defmodule TravelingPoetWeb.Api.JournalApiController do
     conn |> put_status(422) |> json(%{error: "areas (list) is required"})
   end
 
-  defp do_put_places(conn, poet, entry, places) do
+  defp do_put_places(conn, poet, entry, places, replace?) do
     if Topics.get_excursion_for_entry(entry.id) do
       # An excursion has no address to pin; its finds have their own call.
       conn
@@ -414,22 +414,80 @@ defmodule TravelingPoetWeb.Api.JournalApiController do
             "Call journal_put_finds with what you brought back instead."
       })
     else
-      do_replace_places(conn, poet, entry, places)
+      do_replace_places(conn, poet, entry, places, replace?)
     end
   end
 
-  defp do_replace_places(conn, poet, entry, places) do
+  defp do_replace_places(conn, poet, entry, places, replace?) do
     {kept, over_cap} = Enum.split(places, @max_places)
     {fresh, repeats} = reject_repeats(entry, kept)
     {usable, dropped} = reject_dead_links(fresh, "source_url")
     existing = Guide.list_places_for_entry(entry.id)
 
-    if wipe_by_rejection?(kept, usable, existing) do
-      reply = kept_existing_reply(:place, existing, dropped, over_cap)
-      json(conn, Map.put(reply, :already_logged, repeats))
-    else
-      save_places(conn, poet, entry, usable, dropped, over_cap, repeats)
+    cond do
+      wipe_by_rejection?(kept, usable, existing) ->
+        reply = kept_existing_reply(:place, existing, dropped, over_cap)
+        json(conn, Map.put(reply, :already_logged, repeats))
+
+      # Once the page is out and its run is over, the reader has its places:
+      # what the poet sends later (recommendations asked for in chat, say) is
+      # added to them, not put in their place. Hilma, 2026-12-08, saved a
+      # chat's picks on the day's page six hours after it went out, and its
+      # places were gone. The run that publishes may still send its list
+      # just after publishing (the publish reply names what is missing), so
+      # that one still replaces. `replace: true` always replaces.
+      settled?(entry) and not replace? and existing != [] ->
+        save_places(
+          conn,
+          poet,
+          entry,
+          merge_places(existing, usable),
+          dropped,
+          over_cap,
+          repeats,
+          %{
+            added_to_published: true,
+            note:
+              "This page is already published, so these were added to the #{length(existing)} " <>
+                "places already on it (a place with the same name was updated). " <>
+                "Send replace: true to replace the list instead."
+          }
+        )
+
+      true ->
+        save_places(conn, poet, entry, usable, dropped, over_cap, repeats)
     end
+  end
+
+  # How long after publishing a page's own run may still be sending to it.
+  @settle_minutes 15
+
+  defp settled?(%{status: "published", published_at: %DateTime{} = at}),
+    do: DateTime.diff(DateTime.utc_now(), at, :minute) >= @settle_minutes
+
+  defp settled?(_entry), do: false
+
+  @place_fields ~w(name category blurb address lat lng geocode_status poet_rating source_url
+                   media_id starts_on ends_on hours book_ahead kind era)a
+
+  @doc false
+  # The page's places with the new ones after them; a place sent again
+  # under the same name (however spelled) takes the new version in its old
+  # spot. Coordinates, drawings and topics carry over by name in
+  # `Guide.replace_places/2`.
+  def merge_places(existing, new) do
+    new_by_key = Map.new(new, &{Guide.name_key(&1["name"] || &1[:name]), &1})
+
+    old =
+      Enum.map(existing, fn place ->
+        Map.get(new_by_key, Guide.name_key(place.name)) ||
+          place
+          |> Map.take(@place_fields)
+          |> Map.new(fn {k, v} -> {to_string(k), v} end)
+      end)
+
+    old_keys = MapSet.new(existing, &Guide.name_key(&1.name))
+    old ++ Enum.reject(new, &MapSet.member?(old_keys, Guide.name_key(&1["name"] || &1[:name])))
   end
 
   # A place logged on an earlier day of this stay is not logged again, events
@@ -453,7 +511,7 @@ defmodule TravelingPoetWeb.Api.JournalApiController do
     {Enum.reverse(fresh), Enum.reverse(repeats)}
   end
 
-  defp save_places(conn, poet, entry, usable, dropped, over_cap, repeats) do
+  defp save_places(conn, poet, entry, usable, dropped, over_cap, repeats, extra \\ %{}) do
     case Guide.replace_places(entry, usable) do
       {:ok, saved} ->
         city = entry.place_name || poet.current_place_name
@@ -466,18 +524,22 @@ defmodule TravelingPoetWeb.Api.JournalApiController do
         # a dish can take its restaurant's.
         links = Ingest.sync_links(entry, resolved, usable)
 
-        json(conn, %{
-          ok: true,
-          place_count: length(resolved),
-          place_ids: Map.new(resolved, &{&1.name, &1.id}),
-          not_located: not_located,
-          dropped: dropped,
-          # already in this stay's guide from an earlier day; not saved again
-          already_logged: repeats,
-          over_cap: length(over_cap),
-          # links made between your places; unknown names nothing matched
-          links: links
-        })
+        json(
+          conn,
+          %{
+            ok: true,
+            place_count: length(resolved),
+            place_ids: Map.new(resolved, &{&1.name, &1.id}),
+            not_located: not_located,
+            dropped: dropped,
+            # already in this stay's guide from an earlier day; not saved again
+            already_logged: repeats,
+            over_cap: length(over_cap),
+            # links made between your places; unknown names nothing matched
+            links: links
+          }
+          |> Map.merge(extra)
+        )
 
       {:error, reason} ->
         conn |> put_status(422) |> json(%{error: inspect(reason)})

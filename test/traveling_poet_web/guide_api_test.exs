@@ -135,6 +135,102 @@ defmodule TravelingPoetWeb.GuideApiTest do
     assert length(Guide.list_places(poet.id, published_only: false)) == 2
   end
 
+  describe "places sent after the page is published" do
+    setup %{conn: conn, poet: poet} do
+      entry = with_entry(poet)
+
+      put_places(conn, [
+        place("Tasca do Chico"),
+        place("Miradouro da Graca", %{"category" => "viewpoint"})
+      ])
+
+      {:ok, entry} = Journal.publish_entry(entry)
+
+      # out for an hour: the run that wrote it is over
+      entry =
+        entry
+        |> Ecto.Changeset.change(
+          published_at: DateTime.add(entry.published_at, -3600) |> DateTime.truncate(:second)
+        )
+        |> TravelingPoet.Repo.update!()
+
+      # pinned, as geocoding would have left them
+      for p <- Guide.list_places_for_entry(entry.id),
+          do:
+            p
+            |> Ecto.Changeset.change(lat: 38.71, lng: -9.13, geocode_status: "ok")
+            |> TravelingPoet.Repo.update!()
+
+      %{entry: entry}
+    end
+
+    # Hilma, 2026-12-08: asked in chat for recommendations, she saved them on
+    # the day's page, and its published places were gone.
+    test "are added to the page's places, not put in their place", %{conn: conn, entry: entry} do
+      body =
+        conn
+        |> put_places([place("Pasteis de Belem", %{"category" => "cafe"})])
+        |> json_response(200)
+
+      assert body["added_to_published"] == true
+      assert body["note"] =~ "added to the 2 places already on it"
+
+      places = Guide.list_places_for_entry(entry.id)
+
+      assert Enum.map(places, & &1.name) == [
+               "Tasca do Chico",
+               "Miradouro da Graca",
+               "Pasteis de Belem"
+             ]
+
+      # the old ones keep their pins
+      assert %{lat: 38.71, geocode_status: "ok"} =
+               Enum.find(places, &(&1.name == "Tasca do Chico"))
+    end
+
+    test "a place sent again under its name is updated, not doubled", %{conn: conn, entry: entry} do
+      put_places(conn, [place("tasca do chico", %{"blurb" => "Fado after ten."})])
+
+      places = Guide.list_places_for_entry(entry.id)
+      assert length(places) == 2
+      assert Enum.find(places, &(&1.name == "tasca do chico")).blurb == "Fado after ten."
+    end
+
+    test "replace: true still replaces the list", %{conn: conn, entry: entry} do
+      conn
+      |> put(~p"/api/agent/journal_entries/#{Date.to_iso8601(today())}/places", %{
+        "places" => [place("Cervejaria Ramiro")],
+        "replace" => true
+      })
+      |> json_response(200)
+
+      assert ["Cervejaria Ramiro"] = Enum.map(Guide.list_places_for_entry(entry.id), & &1.name)
+    end
+  end
+
+  test "the run that publishes may still send its list just after, and it replaces", %{
+    conn: conn,
+    poet: poet
+  } do
+    entry = with_entry(poet)
+    put_places(conn, [place("Tasca do Chico")])
+    {:ok, entry} = Journal.publish_entry(entry)
+    put_places(conn, [place("Cervejaria Ramiro")])
+
+    assert ["Cervejaria Ramiro"] = Enum.map(Guide.list_places_for_entry(entry.id), & &1.name)
+  end
+
+  test "before publishing, a new list replaces the day's list as it always has", %{
+    conn: conn,
+    poet: poet
+  } do
+    entry = with_entry(poet)
+    put_places(conn, [place("Tasca do Chico")])
+    put_places(conn, [place("Cervejaria Ramiro")])
+
+    assert ["Cervejaria Ramiro"] = Enum.map(Guide.list_places_for_entry(entry.id), & &1.name)
+  end
+
   describe "one place, once per stay" do
     alias TravelingPoet.Poets
 

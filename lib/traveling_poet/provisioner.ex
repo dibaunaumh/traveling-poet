@@ -1733,12 +1733,13 @@ defmodule TravelingPoet.Provisioner do
         });
         ctx.registerTool({
           name: "journal_put_places",
-          description: "Record the concrete places you actually recommend from today -- restaurants, cafes, viewpoints, attractions, events, landmarks, shops -- for your companion's trip guide. Replaces the day's whole list, so send them all at once. Each place wants a real postal address (the app geocodes it onto a map) and YOUR OWN 1-5 rating: your take, never a copied review score. Never repeat a place or event already in `guide.this_stay` from get_poet_context, however it is spelled: the app drops repeats and names them in `already_logged`. EVERY dated festival, exhibition or concert you wrote about in your art_culture section MUST be in this list as category `event`, with its venue as the address and its run in starts_on/ends_on -- including ones that have not started yet, which are the most useful of all to someone planning a trip.",
+          description: "Record the concrete places you actually recommend from today -- restaurants, cafes, viewpoints, attractions, events, landmarks, shops -- for your companion's trip guide. Before the day is published it replaces the day's whole list, so send them all at once; once the page has been out for a while (a recommendation asked for in chat later, say), the places you send are added to the ones already on it, and one with the same name is updated. Each place wants a real postal address (the app geocodes it onto a map) and YOUR OWN 1-5 rating: your take, never a copied review score. Never repeat a place or event already in `guide.this_stay` from get_poet_context, however it is spelled: the app drops repeats and names them in `already_logged`. EVERY dated festival, exhibition or concert you wrote about in your art_culture section MUST be in this list as category `event`, with its venue as the address and its run in starts_on/ends_on -- including ones that have not started yet, which are the most useful of all to someone planning a trip.",
           parameters: {
             type: "object",
             required: ["entry_date", "places"],
             properties: {
               entry_date: { type: "string", description: "YYYY-MM-DD" },
+              replace: { type: "boolean", description: "only to replace a published page's whole list instead of adding to it" },
               places: {
                 type: "array",
                 description: "up to 8; two or three real finds beats a padded list",
@@ -1777,7 +1778,7 @@ defmodule TravelingPoet.Provisioner do
           },
           execute: function(_id, raw) {
             var a = asParams(raw);
-            return call("PUT", "/api/agent/journal_entries/" + a.entry_date + "/places", { places: a.places });
+            return call("PUT", "/api/agent/journal_entries/" + a.entry_date + "/places", { places: a.places, replace: a.replace === true });
           }
         });
         ctx.registerTool({
