@@ -77,4 +77,34 @@ defmodule TravelingPoet.Journal.LineBreaksTest do
       refute broken =~ ~r/<br>\s*<br>/
     end
   end
+
+  # A poet set its poem in from the margin by four spaces. To markdown that
+  # is a code block: every stanza after the first came out in a monospace
+  # box that ran off the page (2026-12-07).
+  test "a poem whose lines are indented is still a poem, not a code block" do
+    body =
+      "I have not been to where the spirit houses stand,\n" <>
+        "    nor seen the *Chao Phraya* at dusk.\n\n" <>
+        "    An angel lies on a museum floor,\n" <>
+        "    its wings too small.\n\n" <>
+        "\tPerhaps the distance\n" <>
+        "\tis the whole point."
+
+    html = render_section("poem", body)
+
+    refute html =~ "<pre"
+    refute html =~ "<code"
+    # three stanzas, each line kept, and the emphasis read
+    assert length(String.split(html, "<p>")) == 4
+    assert html =~ ~r{An angel lies on a museum floor,<br\s*/?>\s*its wings too small\.}
+    assert html =~ ~r{Perhaps the distance<br\s*/?>\s*is the whole point\.}
+    assert html =~ "<em>Chao Phraya</em>"
+  end
+
+  test "prose indented after a blank line is prose; a fenced block stays as written" do
+    html = render_section("description", "First.\n\n    Second, set in.\n\n```\nkept\n```\n")
+
+    assert html =~ "<p>Second, set in.</p>"
+    assert html =~ ~r{<pre[^>]*><code[^>]*>kept}
+  end
 end
