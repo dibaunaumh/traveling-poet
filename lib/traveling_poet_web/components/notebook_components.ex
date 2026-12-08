@@ -1088,6 +1088,7 @@ defmodule TravelingPoetWeb.NotebookComponents do
       end)
 
     with {:ok, doc} <- MDEx.parse_document(text),
+         doc = %{doc | nodes: Enum.flat_map(doc.nodes, &indented_as_prose/1)},
          doc = MDEx.traverse_and_update(doc, &own_images_only(&1, allowed)),
          doc = %{doc | nodes: link_places(doc.nodes, place_links)},
          {:ok, html} <-
@@ -1100,6 +1101,23 @@ defmodule TravelingPoetWeb.NotebookComponents do
       _ -> text
     end
   end
+
+  # A journal has no code in it. A poet that indents its lines by four
+  # spaces (a poem set in from the margin) has, to markdown, written a code
+  # block: every stanza after the first came out in a monospace box that ran
+  # off the page (Hilma, 2026-12-07). Such a block is read again as the
+  # prose it is, its indentation dropped. A fenced block is left alone.
+  defp indented_as_prose(%MDEx.CodeBlock{fenced: false, literal: literal} = node) do
+    dedented =
+      literal |> String.split("\n") |> Enum.map_join("\n", &String.trim_leading/1)
+
+    case MDEx.parse_document(dedented) do
+      {:ok, %{nodes: nodes}} -> nodes
+      _ -> [node]
+    end
+  end
+
+  defp indented_as_prose(node), do: [node]
 
   # A paragraph holding a drawing and nothing else gets `class="spot-alone"`,
   # so the page can close the gap it would open. CSS could not tell: its
