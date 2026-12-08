@@ -37,7 +37,7 @@ defmodule TravelingPoet.Guide.MorePlaces do
          :ok <- gate(user, poet) do
       Usage.record(user.id, @usage_kind, %{metadata: %{"more_places" => entry.id}})
       note = note(poet, entry, stay)
-      session = Application.get_env(:traveling_poet, :agent_session, TravelingPoet.AgentSession)
+      session = Application.get_env(:traveling_poet, :agent_session, TravelingPoet.PoetTurn)
 
       Task.start(fn ->
         Logger.info("MorePlaces: asking poet #{poet.id} for more at #{stay.place_name}")

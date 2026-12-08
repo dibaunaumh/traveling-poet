@@ -12,7 +12,7 @@ defmodule TravelingPoet.Books.Composer do
 
   require Logger
 
-  alias TravelingPoet.{AgentSession, Books, Credits, Repo, Usage}
+  alias TravelingPoet.{Books, Credits, Repo, Usage}
   alias TravelingPoet.Books.{Edition, Matter}
 
   @trigger "/compose-book"
@@ -27,7 +27,10 @@ defmodule TravelingPoet.Books.Composer do
       Logger.info("Books.Composer: firing #{@trigger} for user #{user.id}, edition #{id}")
 
       outcome =
-        AgentSession.run(user, @trigger, channel: "system", reply_timeout_ms: @reply_timeout_ms)
+        TravelingPoet.PoetTurn.run(user, @trigger,
+          channel: "system",
+          reply_timeout_ms: @reply_timeout_ms
+        )
 
       finish(id, outcome)
     end)
