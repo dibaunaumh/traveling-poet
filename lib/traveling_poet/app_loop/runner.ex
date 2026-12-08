@@ -42,6 +42,7 @@ defmodule TravelingPoet.AppLoop.Runner do
   require Logger
 
   alias TravelingPoet.AppLoop.{Dispatch, Draft, Memory, Tools, Web}
+  alias TravelingPoet.Journal
 
   @api_url "https://openrouter.ai/api/v1/chat/completions"
   @result_cap 30_000
@@ -119,7 +120,7 @@ defmodule TravelingPoet.AppLoop.Runner do
             state = %{state | messages: state.messages ++ [assistant_message(msg)]}
 
             cond do
-              calls == [] and not Draft.published?(state.draft) and
+              calls == [] and not published?(state) and
                   state.nudges < Keyword.get(state.opts, :nudges, 2) ->
                 %{
                   state
@@ -138,6 +139,17 @@ defmodule TravelingPoet.AppLoop.Runner do
           {:error, reason} ->
             Map.put(state, :stop, {"error", reason})
         end
+    end
+  end
+
+  # A shadow page goes out in its draft; a live one in the journal, so a live
+  # run asks the journal (its draft never sees a write).
+  defp published?(%{shadow?: true, draft: draft}), do: Draft.published?(draft)
+
+  defp published?(%{inputs: %{poet: poet, entry_date: date}}) do
+    case Journal.get_entry(poet.id, date) do
+      %{status: "published"} -> true
+      _ -> false
     end
   end
 
@@ -382,7 +394,7 @@ defmodule TravelingPoet.AppLoop.Runner do
   end
 
   defp summary(state) do
-    published? = Draft.published?(state.draft)
+    published? = published?(state)
 
     {status, error} =
       case state[:stop] do

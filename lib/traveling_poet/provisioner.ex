@@ -1233,7 +1233,14 @@ defmodule TravelingPoet.Provisioner do
     client().exec(name, cmd)
   end
 
-  defp write_workspace(sprite_name, agent_name, user, poet) do
+  @doc """
+  The poet's standing files, by workspace path: `instructions.md`,
+  `IDENTITY.md`, `USER.md`, `AGENTS.md` and `HEARTBEAT.md`, as
+  `write_workspace/4` puts them on a sprite. The app loop (`AppLoop.Inputs`)
+  builds a poet's system prompt from the same text, so a poet reads the
+  same words whether it runs on a sprite or in the app.
+  """
+  def workspace_files(agent_name, user, poet) do
     user_name = user.name || "your companion"
     poet_name = (poet && poet.name) || agent_name
 
@@ -1336,6 +1343,18 @@ defmodule TravelingPoet.Provisioner do
     that file and use it as context.
     """
 
+    %{
+      "instructions.md" => instructions_md,
+      "IDENTITY.md" => identity_md,
+      "USER.md" => user_md,
+      "AGENTS.md" => @agents_md,
+      "HEARTBEAT.md" => @heartbeat_md
+    }
+  end
+
+  defp write_workspace(sprite_name, agent_name, user, poet) do
+    files = workspace_files(agent_name, user, poet)
+
     agent_dir = "~/.openclaw/agents/main/agent"
 
     Logger.info("Writing poet identity and workspace files in #{sprite_name}")
@@ -1345,11 +1364,12 @@ defmodule TravelingPoet.Provisioner do
              sprite_name,
              "mkdir -p #{agent_dir} #{@workspace}/memory #{@workspace}/uploads && rm -f #{@workspace}/scripts/generate_illustration.py"
            ),
-         {:ok, _} <- write_file(sprite_name, "#{agent_dir}/instructions.md", instructions_md),
-         {:ok, _} <- write_file(sprite_name, "#{@workspace}/IDENTITY.md", identity_md),
-         {:ok, _} <- write_file(sprite_name, "#{@workspace}/USER.md", user_md),
-         {:ok, _} <- write_file(sprite_name, "#{@workspace}/AGENTS.md", @agents_md),
-         {:ok, _} <- write_file(sprite_name, "#{@workspace}/HEARTBEAT.md", @heartbeat_md),
+         {:ok, _} <-
+           write_file(sprite_name, "#{agent_dir}/instructions.md", files["instructions.md"]),
+         {:ok, _} <- write_file(sprite_name, "#{@workspace}/IDENTITY.md", files["IDENTITY.md"]),
+         {:ok, _} <- write_file(sprite_name, "#{@workspace}/USER.md", files["USER.md"]),
+         {:ok, _} <- write_file(sprite_name, "#{@workspace}/AGENTS.md", files["AGENTS.md"]),
+         {:ok, _} <- write_file(sprite_name, "#{@workspace}/HEARTBEAT.md", files["HEARTBEAT.md"]),
          # No BOOTSTRAP.md: OpenClaw 2026.10 removes that file once the first
          # session ends, finished or not. Three poets of 2026-10-17 (users
          # 40, 43, 44) greeted on their first turn, lost the file, and had no

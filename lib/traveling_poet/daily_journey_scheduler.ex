@@ -210,7 +210,8 @@ defmodule TravelingPoet.DailyJourneyScheduler do
     Logger.info("DailyJourneyScheduler: running poet #{poet.id} (user #{user.id})")
     retry? = attempts_today(user.id, DateTime.utc_now()) > 0
     {:ok, attempt} = Usage.record(user.id, "daily_run_attempt")
-    before_attempt(user, retry?)
+    # A live loop run starts fresh every time; there is no sprite session.
+    unless TravelingPoet.AppLoop.Live.enabled?(poet), do: before_attempt(user, retry?)
     if retry?, do: set_aside_failed_drawings(poet)
 
     started_at = DateTime.utc_now() |> DateTime.truncate(:second)
@@ -232,10 +233,15 @@ defmodule TravelingPoet.DailyJourneyScheduler do
     case Credits.debit_daily_run(user, poet, attempt.id, day: plan.day, scouting: plan.scouting) do
       {:ok, _} ->
         outcome =
-          AgentSession.run(user, trigger_for(poet, plan),
-            channel: "system",
-            reply_timeout_ms: @reply_timeout_ms
-          )
+          if TravelingPoet.AppLoop.Live.enabled?(poet) do
+            # The app-side loop writes the day; no sprite turn (card-146).
+            TravelingPoet.AppLoop.Live.run(user, poet, plan)
+          else
+            AgentSession.run(user, trigger_for(poet, plan),
+              channel: "system",
+              reply_timeout_ms: @reply_timeout_ms
+            )
+          end
 
         finish_run(user, poet, attempt, started_at, outcome, retry?)
 
