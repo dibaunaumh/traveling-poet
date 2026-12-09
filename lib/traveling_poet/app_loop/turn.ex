@@ -35,7 +35,7 @@ defmodule TravelingPoet.AppLoop.Turn do
   require Logger
 
   alias TravelingPoet.{Chat, Provisioner}
-  alias TravelingPoet.AppLoop.{Conversation, Inputs, Memory, Run, Runner, TurnLock}
+  alias TravelingPoet.AppLoop.{Conversation, Inputs, Memory, Progress, Run, Runner, TurnLock}
   alias TravelingPoet.Evals.Writing
 
   @standing ~w(instructions.md AGENTS.md IDENTITY.md USER.md)
@@ -112,12 +112,13 @@ defmodule TravelingPoet.AppLoop.Turn do
     end
 
     runner_opts =
-      [shadow: false]
+      [shadow: false, on_step: &Progress.step(user.id, &1, &2)]
       |> then(&if t = opts[:reply_timeout_ms], do: [{:deadline_ms, t} | &1], else: &1)
       |> Keyword.merge(limits(shape.kind))
       |> Keyword.merge(Keyword.get(opts, :runner, []))
 
-    result = Runner.run(inputs, runner_opts)
+    # a reader watching (the first page, say) sees what the poet is doing
+    result = Progress.track(user.id, shape.kind, fn -> Runner.run(inputs, runner_opts) end)
     Logger.info("AppLoop.Turn: poet #{poet.id} #{shape.kind} #{result.status}")
 
     {:ok, _} =

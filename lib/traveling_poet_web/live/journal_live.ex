@@ -32,7 +32,7 @@ defmodule TravelingPoetWeb.JournalLive do
   alias TravelingPoet.Journal.Marker
   alias TravelingPoet.{ChatAttachments, ChatTurn, PoetTurn, Preferences, SpriteHold}
   alias TravelingPoet.{SpritesClient, Usage}
-  alias TravelingPoet.AppLoop.{Live, WebChat}
+  alias TravelingPoet.AppLoop.{Live, Progress, WebChat}
   alias TravelingPoet.{Guide, Topics}
   alias TravelingPoet.Journal.{EntryBundle, Paragraphs, Spreads}
   alias TravelingPoet.Reading
@@ -114,6 +114,7 @@ defmodule TravelingPoetWeb.JournalLive do
           |> assign(:sprite_status, initial_sprite_status)
           |> assign(:provision_step, nil)
           |> assign(:first_entry, FirstEntry.status(user, poet))
+          |> assign(:first_progress, first_progress(Progress.get(user.id)))
           |> assign(:held_message, nil)
           |> assign(:last_sent, nil)
           |> assign_telegram()
@@ -922,6 +923,15 @@ defmodule TravelingPoetWeb.JournalLive do
     {:noreply, socket}
   end
 
+  # What a loop poet's turn is doing (AppLoop.Progress). Only the first
+  # page's turn is shown; nil means the turn is over, and the next refresh
+  # or the publish says how it went.
+  @impl true
+  def handle_info({:poet_progress, progress}, socket) do
+    socket = assign(socket, :first_progress, first_progress(progress))
+    {:noreply, if(progress, do: socket, else: refresh_first_entry(socket))}
+  end
+
   @impl true
   def handle_info({:provision_step, step}, socket) do
     {:noreply, assign(socket, :provision_step, step)}
@@ -1280,9 +1290,16 @@ defmodule TravelingPoetWeb.JournalLive do
 
   attr :poet, :any, required: true
   attr :first_entry, :atom, required: true
+  attr :loop, :boolean, default: false
+  attr :progress, :map, default: nil
 
   # Where the first entry will land, in the notebook's own clothes, so the
   # reader sees the shape of what is coming rather than an empty column.
+  #
+  # A poet in the app loop does not stream its text into the chat, but the
+  # app hears each step as it starts (AppLoop.Progress), so the page shows
+  # them as a list that grows: only steps the poet has reached, never a
+  # guess at the next. It promises no time either; the elapsed note counts.
   defp first_entry_placeholder(assigns) do
     ~H"""
     <article id="first-entry-placeholder" class="notebook-page mt-6">
@@ -1293,23 +1310,42 @@ defmodule TravelingPoetWeb.JournalLive do
         </span>
       </h2>
       <div class="mt-3 text-sm space-y-2">
-        <p :if={@first_entry in [:starting, :waiting_for_sprite, :done]}>
-          {dgettext(
-            "journal",
-            "%{poet} is awake and about to open the notebook. The first page usually takes 5 to 12 minutes.",
-            poet: @poet.name
-          )}
-        </p>
-        <p :if={@first_entry == :in_flight} class="flex items-start gap-2">
-          <span class="loading loading-dots loading-sm opacity-50 mt-1"></span>
-          <span>
+        <%= if @loop do %>
+          <p :if={@first_entry in [:starting, :waiting_for_sprite, :done]}>
+            {dgettext("journal", "%{poet} is about to open the notebook.", poet: @poet.name)}
+          </p>
+          <div :if={@first_entry == :in_flight}>
+            <p>{dgettext("journal", "%{poet} is writing your first page.", poet: @poet.name)}</p>
+            <ol id="first-entry-steps" class="mt-3 space-y-2">
+              <li
+                :for={{stage, state} <- first_steps(@progress)}
+                id={"first-step-#{stage}"}
+                class={["flex items-center gap-3", state == :pending && "opacity-50"]}
+              >
+                <.stage_mark state={state} />
+                <span>{first_step_label(stage, @poet)}</span>
+              </li>
+            </ol>
+          </div>
+        <% else %>
+          <p :if={@first_entry in [:starting, :waiting_for_sprite, :done]}>
             {dgettext(
               "journal",
-              "%{poet} is writing the first entry. This usually takes 5 to 12 minutes; the drawing comes last. You can read along in the chat.",
+              "%{poet} is awake and about to open the notebook. The first page usually takes 5 to 12 minutes.",
               poet: @poet.name
             )}
-          </span>
-        </p>
+          </p>
+          <p :if={@first_entry == :in_flight} class="flex items-start gap-2">
+            <span class="loading loading-dots loading-sm opacity-50 mt-1"></span>
+            <span>
+              {dgettext(
+                "journal",
+                "%{poet} is writing the first entry. This usually takes 5 to 12 minutes; the drawing comes last. You can read along in the chat.",
+                poet: @poet.name
+              )}
+            </span>
+          </p>
+        <% end %>
         <p :if={@first_entry == :retry_pending}>
           {dgettext(
             "journal",
@@ -1338,6 +1374,43 @@ defmodule TravelingPoetWeb.JournalLive do
     </article>
     """
   end
+
+  # The steps reached, in the order the poet reached them: the one it is on
+  # is active, the rest done. Putting the page in the notebook is always
+  # the last row, so the list says where it ends. Before the first step
+  # arrives (or on a page opened before this turn reported any), one row.
+  defp first_steps(nil), do: [{:opening, :active}, {:publishing, :pending}]
+  defp first_steps(%{seen: []}), do: first_steps(nil)
+
+  defp first_steps(%{seen: seen, current: current}) do
+    reached = Enum.map(seen, &{&1, if(&1 == current, do: :active, else: :done)})
+    if :publishing in seen, do: reached, else: reached ++ [{:publishing, :pending}]
+  end
+
+  defp first_step_label(:opening, _poet), do: dgettext("journal", "Opening the notebook")
+
+  defp first_step_label(:settling_in, _poet),
+    do: dgettext("journal", "Unpacking, and reading about you")
+
+  defp first_step_label(:self_portrait, _poet), do: dgettext("journal", "Drawing a self-portrait")
+
+  defp first_step_label(:looking_around, poet) do
+    case town(poet) do
+      nil -> dgettext("journal", "Looking around")
+      town -> dgettext("journal", "Looking around %{place}", place: town)
+    end
+  end
+
+  defp first_step_label(:writing, _poet), do: dgettext("journal", "Writing the page")
+  defp first_step_label(:drawing, _poet), do: dgettext("journal", "Drawing the place")
+
+  defp first_step_label(:publishing, _poet),
+    do: dgettext("journal", "Putting the page in your notebook")
+
+  defp town(%{current_place_name: name}) when is_binary(name) and name != "",
+    do: name |> String.split(",") |> hd() |> String.trim()
+
+  defp town(_poet), do: nil
 
   attr :poet, :any, required: true
   attr :user, :any, required: true
@@ -1468,6 +1541,8 @@ defmodule TravelingPoetWeb.JournalLive do
             :if={awaiting_first_entry?(assigns) and !provisioning?(assigns)}
             poet={@poet}
             first_entry={@first_entry}
+            loop={Live.enabled?(@poet)}
+            progress={@first_progress}
           />
           <.waiting_tips
             :if={awaiting_first_entry?(assigns)}
@@ -1961,6 +2036,9 @@ defmodule TravelingPoetWeb.JournalLive do
       socket
     end
   end
+
+  defp first_progress(%{kind: "onboard"} = progress), do: progress
+  defp first_progress(_progress), do: nil
 
   defp refresh_first_entry(socket) do
     assign(socket, :first_entry, FirstEntry.status(socket.assigns.user, socket.assigns.poet))

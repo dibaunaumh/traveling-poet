@@ -210,6 +210,7 @@ defmodule TravelingPoet.AppLoop.Runner do
     name = get_in(call, ["function", "name"])
     raw = get_in(call, ["function", "arguments"])
     started = System.monotonic_time(:millisecond)
+    on_step(state, name, raw)
 
     # The loop's own refusals (bad JSON, no such tool) are said plainly; an
     # endpoint's answer is wrapped as the plugin wraps it.
@@ -244,6 +245,19 @@ defmodule TravelingPoet.AppLoop.Runner do
       | steps: state.steps ++ [step],
         messages: state.messages ++ [%{role: "tool", tool_call_id: call["id"], content: content}]
     }
+  end
+
+  # `:on_step` hears each tool call as it starts, before it runs: a turn
+  # somebody is watching can say what the poet is doing (AppLoop.Progress).
+  defp on_step(%{opts: opts}, name, raw) do
+    case opts[:on_step] do
+      fun when is_function(fun, 2) ->
+        args = with {:ok, args} <- decode_args(raw), do: args, else: (_ -> %{})
+        fun.(name, args)
+
+      _ ->
+        :ok
+    end
   end
 
   defp decode_args(nil), do: {:ok, %{}}

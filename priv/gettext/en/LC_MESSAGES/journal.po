@@ -968,3 +968,43 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Finding the drawing in my notebook…"
 msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "%{poet} is about to open the notebook."
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "%{poet} is writing your first page."
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Drawing a self-portrait"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Drawing the place"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Looking around"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Looking around %{place}"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Opening the notebook"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Putting the page in your notebook"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Unpacking, and reading about you"
+msgstr ""
+
+#, elixir-autogen, elixir-format
+msgid "Writing the page"
+msgstr ""

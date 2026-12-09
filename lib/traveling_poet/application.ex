@@ -20,6 +20,8 @@ defmodule TravelingPoet.Application do
       # journal pages open per reader
       {DynamicSupervisor, name: TravelingPoet.ChatTurnSupervisor, strategy: :one_for_one},
       {Registry, keys: :duplicate, name: TravelingPoet.ReaderRegistry},
+      # What an app-loop turn is doing right now, per reader (AppLoop.Progress)
+      {Registry, keys: :unique, name: TravelingPoet.AppLoop.ProgressRegistry},
       # Daily travel/journal driver (no-op unless JOURNEY_CHECK_INTERVAL_MINUTES > 0)
       # Serializes every Nominatim call to OSM's 1 req/s policy. Onboarding and
       # settings geocode on submit too, so a ban would break signup itself.
