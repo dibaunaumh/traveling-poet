@@ -152,7 +152,7 @@ defmodule TravelingPoet.AppLoop.Tools do
       "request_excursion" -> {:post, "/api/agent/excursions", args}
       "journal_upsert_entry" -> {:post, "/api/agent/journal_entries", args}
       "journal_put_sections" -> {:put, entry_path(date, "/sections"), take(args, ~w(sections))}
-      "journal_put_places" -> {:put, entry_path(date, "/places"), take(args, ~w(places))}
+      "journal_put_places" -> {:put, entry_path(date, "/places"), take(args, ~w(places replace))}
       "journal_put_stay_areas" -> {:put, entry_path(date, "/stay_areas"), take(args, ~w(areas))}
       "journal_put_finds" -> finds_route(date, args)
       "journal_put_quiz" -> {:put, entry_path(date, "/quiz"), take(args, ~w(questions notes))}
