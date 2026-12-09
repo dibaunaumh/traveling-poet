@@ -63,6 +63,12 @@ defmodule TravelingPoet.AppLoop.Turn do
     end
   end
 
+  # Composing a book reads the journey chapter by chapter: more model calls
+  # than a day, and longer than a sprite's 15 minutes, though under the 30
+  # after which `Books` reaps an open edition.
+  defp limits("compose_book"), do: [max_model_calls: 150, deadline_ms: 25 * 60 * 1000]
+  defp limits(_kind), do: []
+
   def run(user, poet, message, opts \\ []) do
     TurnLock.run(poet.id, fn -> locked_run(user, poet, message, opts) end)
   end
@@ -108,6 +114,7 @@ defmodule TravelingPoet.AppLoop.Turn do
     runner_opts =
       [shadow: false]
       |> then(&if t = opts[:reply_timeout_ms], do: [{:deadline_ms, t} | &1], else: &1)
+      |> Keyword.merge(limits(shape.kind))
       |> Keyword.merge(Keyword.get(opts, :runner, []))
 
     result = Runner.run(inputs, runner_opts)

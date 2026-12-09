@@ -90,13 +90,27 @@ defmodule TravelingPoet.Books do
     cost = compose_cost(manuscript)
 
     cond do
-      manuscript.chapters == [] -> {:blocked, :empty}
-      not user.sprite_provisioned -> {:blocked, :no_sprite}
-      composing?(poet) -> {:blocked, :already_composing}
-      not Usage.within_budget?(user, @attempt_kind) -> {:blocked, :daily_cap}
-      not Credits.can_afford?(user, cost) -> {:blocked, :insufficient_credits}
-      Delivery.busy?(user.id) -> {:blocked, :poet_busy}
-      true -> :ok
+      manuscript.chapters == [] ->
+        {:blocked, :empty}
+
+      # a poet in the app loop writes its book without a sprite
+      not user.sprite_provisioned and not TravelingPoet.AppLoop.Live.enabled?(poet) ->
+        {:blocked, :no_sprite}
+
+      composing?(poet) ->
+        {:blocked, :already_composing}
+
+      not Usage.within_budget?(user, @attempt_kind) ->
+        {:blocked, :daily_cap}
+
+      not Credits.can_afford?(user, cost) ->
+        {:blocked, :insufficient_credits}
+
+      Delivery.busy?(user.id) ->
+        {:blocked, :poet_busy}
+
+      true ->
+        :ok
     end
   end
 
