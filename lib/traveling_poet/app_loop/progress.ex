@@ -85,9 +85,13 @@ defmodule TravelingPoet.AppLoop.Progress do
 
   defp advance(%{current: stage} = progress, stage), do: progress
 
+  # `seen` keeps each stage once, at its latest visit, so the stage the poet
+  # is on is always the last one. The first real loop page (card-149) went
+  # back to looking around after drawing, to save its places; kept at its
+  # first visit, "Looking around" showed as running above steps already
+  # ticked.
   defp advance(progress, stage) do
-    seen = if stage in progress.seen, do: progress.seen, else: progress.seen ++ [stage]
-    %{progress | current: stage, seen: seen}
+    %{progress | current: stage, seen: List.delete(progress.seen, stage) ++ [stage]}
   end
 
   defp broadcast(user_id, progress) do
