@@ -59,6 +59,19 @@ defmodule TravelingPoet.AppLoopProgressTest do
     assert Progress.get(user.id) == nil
   end
 
+  test "a stage the poet comes back to moves to the end, so the one it is on is last", %{
+    user: user
+  } do
+    Progress.track(user.id, "onboard", fn ->
+      for tool <- ~w(get_poet_context web_search journal_upsert_entry journal_put_places),
+          do: Progress.step(user.id, tool, %{})
+
+      # as Juniper's first page did: places saved after the writing
+      assert %{current: :looking_around, seen: [:settling_in, :writing, :looking_around]} =
+               Progress.get(user.id)
+    end)
+  end
+
   test "the first page's turn in the loop reports its steps as they start", %{
     user: user,
     poet: poet

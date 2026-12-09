@@ -1375,8 +1375,8 @@ defmodule TravelingPoetWeb.JournalLive do
     """
   end
 
-  # The steps reached, in the order the poet reached them: the one it is on
-  # is active, the rest done. Putting the page in the notebook is always
+  # The steps reached, each at its latest visit, so the one the poet is on
+  # is the last and active, the rest done above it. Putting the page in the notebook is always
   # the last row, so the list says where it ends. Before the first step
   # arrives (or on a page opened before this turn reported any), one row.
   defp first_steps(nil), do: [{:opening, :active}, {:publishing, :pending}]
