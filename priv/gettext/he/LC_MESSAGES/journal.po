@@ -968,3 +968,43 @@ msgstr "לשתף את התוצאה"
 #, elixir-autogen, elixir-format
 msgid "Finding the drawing in my notebook…"
 msgstr "הציור בדרך מהמחברת…"
+
+#, elixir-autogen, elixir-format
+msgid "%{poet} is about to open the notebook."
+msgstr "המחברת של %{poet} עומדת להיפתח."
+
+#, elixir-autogen, elixir-format
+msgid "%{poet} is writing your first page."
+msgstr "%{poet} באמצע הכתיבה של העמוד הראשון שלכם."
+
+#, elixir-autogen, elixir-format
+msgid "Drawing a self-portrait"
+msgstr "מציירים דיוקן עצמי"
+
+#, elixir-autogen, elixir-format
+msgid "Drawing the place"
+msgstr "מציירים את המקום"
+
+#, elixir-autogen, elixir-format
+msgid "Looking around"
+msgstr "מסתובבים בסביבה"
+
+#, elixir-autogen, elixir-format
+msgid "Looking around %{place}"
+msgstr "מסתובבים ב%{place}"
+
+#, elixir-autogen, elixir-format
+msgid "Opening the notebook"
+msgstr "פותחים את המחברת"
+
+#, elixir-autogen, elixir-format
+msgid "Putting the page in your notebook"
+msgstr "מכניסים את העמוד למחברת שלכם"
+
+#, elixir-autogen, elixir-format
+msgid "Unpacking, and reading about you"
+msgstr "פורקים את התיק וקוראים עליכם"
+
+#, elixir-autogen, elixir-format
+msgid "Writing the page"
+msgstr "כותבים את העמוד"
