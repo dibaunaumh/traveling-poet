@@ -101,7 +101,7 @@ defmodule TravelingPoet.Telegram.Poller do
 
       user ->
         cond do
-          not user.sprite_provisioned ->
+          not TravelingPoet.PoetTurn.ready?(user) ->
             say(chat_id, user, fn -> reply(:packing) end)
 
           TravelingPoet.Credits.exhausted?(user, Poets.get_poet_by_user(user.id)) ->

@@ -216,6 +216,14 @@ config :traveling_poet,
   # test so a suite's long journeys stay ordinary days; quiz tests turn it on.
   quiz_enabled:
     if(config_env() == :test, do: "off", else: System.get_env("QUIZ_ENABLED") || "admins"),
+  # Whether a new reader's poet starts in the app loop with no sprite built
+  # (card-155): "off" (every new poet gets a sprite, as before), "admins" or
+  # "all". Off in test; the tests that need it turn it on.
+  app_loop_new_poets:
+    if(config_env() == :test,
+      do: "off",
+      else: System.get_env("APP_LOOP_NEW_POETS") || "off"
+    ),
   # what counts as away from home, as one city, and as a trip rather than a move
   trip_away_km: String.to_integer(System.get_env("TRIP_AWAY_KM") || "150"),
   trip_same_city_km: String.to_integer(System.get_env("TRIP_SAME_CITY_KM") || "50"),

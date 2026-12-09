@@ -300,7 +300,9 @@ defmodule TravelingPoet.Provisioner do
   Options (for tests): `:busy?`, `:upgrade`, `:wait_ms`, `:tries`.
   """
   def repack_in_background(user, opts \\ []) do
-    if Application.get_env(:traveling_poet, :provision_in_background, true) do
+    # a poet that runs in the app loop only has no sprite to repack
+    if user.sprite_provisioned and
+         Application.get_env(:traveling_poet, :provision_in_background, true) do
       Task.start(fn -> repack(user, opts) end)
     end
 

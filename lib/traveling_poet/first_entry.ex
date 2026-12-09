@@ -28,7 +28,8 @@ defmodule TravelingPoet.FirstEntry do
 
   import Ecto.Query
 
-  alias TravelingPoet.{Accounts, Journal, Poets, Provisioner, Repo, Usage}
+  alias TravelingPoet.{Accounts, Journal, PoetTurn, Poets, Provisioner, Repo, Usage}
+  alias TravelingPoet.AppLoop.Live
   alias TravelingPoet.Poets.Poet
   alias TravelingPoet.Usage.UsageEvent
 
@@ -74,7 +75,8 @@ defmodule TravelingPoet.FirstEntry do
     {:ok, _} = Usage.record(user.id, @attempt_kind)
 
     Task.start(fn ->
-      if state == :retry_pending, do: fresh_start(user)
+      # A loop poet keeps no conversation to reset (and may have no sprite)
+      if state == :retry_pending and not Live.enabled?(poet), do: fresh_start(user)
       run(user, poet)
     end)
 
@@ -85,8 +87,9 @@ defmodule TravelingPoet.FirstEntry do
   Where the first entry stands, for the journal placeholder. A pure read of
   the same facts `ensure_started/3` decides on, so the two can never disagree:
 
-    * `:waiting_for_sprite` - no sprite yet, nothing can run
-    * `:starting` - sprite ready, no attempt made yet
+    * `:waiting_for_sprite` - no sprite yet, nothing can run (a poet in the
+      app loop needs none: `PoetTurn.ready?/2`)
+    * `:starting` - ready, no attempt made yet
     * `:in_flight` - an attempt is running: no outcome yet, younger than `stale_attempt_minutes/0`
     * `:retry_pending` - the last attempt produced no page; retried `retry_after_minutes/0` after it ended
     * `:exhausted` - out of attempts; the daily run is the next chance
@@ -99,7 +102,7 @@ defmodule TravelingPoet.FirstEntry do
 
   def status(user, poet, now) do
     cond do
-      not user.sprite_provisioned -> :waiting_for_sprite
+      not PoetTurn.ready?(user, poet) -> :waiting_for_sprite
       published?(poet) -> :done
       running?(user.id, now) -> :in_flight
       attempts(user.id) >= @max_attempts -> :exhausted
@@ -147,7 +150,7 @@ defmodule TravelingPoet.FirstEntry do
   """
   def pending(now \\ DateTime.utc_now()) do
     Poet
-    # `sprite_provisioned` is the real gate — provisioning flips the poet to
+    # `PoetTurn.ready?` is the real gate — provisioning flips the poet to
     # "active" in a separate write, and a poet left on "provisioning" by a
     # failed status update has a perfectly good sprite and no first entry.
     # Paused and errored poets stay out.
@@ -159,7 +162,7 @@ defmodule TravelingPoet.FirstEntry do
         false
 
       {user, poet} ->
-        user.sprite_provisioned and not published?(poet) and
+        PoetTurn.ready?(user, poet) and not published?(poet) and
           attempts(user.id) < @max_attempts and not running?(user.id, now) and
           not cooling?(user.id, now)
     end)

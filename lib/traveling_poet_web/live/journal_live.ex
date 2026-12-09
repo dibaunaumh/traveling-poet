@@ -30,7 +30,8 @@ defmodule TravelingPoetWeb.JournalLive do
   }
 
   alias TravelingPoet.Journal.Marker
-  alias TravelingPoet.{ChatAttachments, ChatTurn, Preferences, SpriteHold, SpritesClient, Usage}
+  alias TravelingPoet.{ChatAttachments, ChatTurn, PoetTurn, Preferences, SpriteHold}
+  alias TravelingPoet.{SpritesClient, Usage}
   alias TravelingPoet.AppLoop.{Live, WebChat}
   alias TravelingPoet.{Guide, Topics}
   alias TravelingPoet.Journal.{EntryBundle, Paragraphs, Spreads}
@@ -91,12 +92,7 @@ defmodule TravelingPoetWeb.JournalLive do
             end
           end
 
-        initial_sprite_status =
-          cond do
-            user.sprite_provisioned && user.sprite_url -> :running
-            user.sprite_provisioned -> :provisioned
-            true -> :not_provisioned
-          end
+        initial_sprite_status = sprite_status(user, poet)
 
         socket =
           socket
@@ -137,8 +133,24 @@ defmodule TravelingPoetWeb.JournalLive do
             max_file_size: @chat_attachment_max_bytes,
             auto_upload: true
           )
+          |> start_loop_first_entry()
 
         {:ok, socket}
+    end
+  end
+
+  # A sprite poet's first page starts when its gateway connects. A poet in
+  # the app loop has no gateway to wait for: start it as the page opens
+  # (FirstEntry decides whether one is due, and the watchdog covers a tab
+  # that never opened).
+  defp start_loop_first_entry(socket) do
+    %{user: user, poet: poet} = socket.assigns
+
+    if connected?(socket) and socket.assigns.entries == [] and
+         PoetTurn.loop_ready?(user, poet) do
+      socket |> maybe_fire_agent_onboard() |> refresh_first_entry()
+    else
+      socket
     end
   end
 
@@ -1048,17 +1060,10 @@ defmodule TravelingPoetWeb.JournalLive do
       poet = Poets.get_poet_by_user(user.id) || socket.assigns.poet
 
       sprite_status =
-        cond do
+        if socket.assigns.sprite_status in [:running, :waking, :reconnecting],
           # don't downgrade a live status the gateway already reported
-          socket.assigns.sprite_status in [:running, :waking, :reconnecting] ->
-            socket.assigns.sprite_status
-
-          user.sprite_provisioned ->
-            :provisioned
-
-          true ->
-            :not_provisioned
-        end
+          do: socket.assigns.sprite_status,
+          else: sprite_status(user, poet)
 
       Process.send_after(self(), :setup_refresh, @setup_refresh_ms)
 
@@ -1993,6 +1998,17 @@ defmodule TravelingPoetWeb.JournalLive do
   end
 
   defp loop_poet?(socket), do: Live.enabled?(socket.assigns[:poet] || %{settings: nil})
+
+  # A poet in the app loop is ready once it has its token, with or without a
+  # sprite (card-154): there is nothing to set up and no gateway to wait for.
+  defp sprite_status(user, poet) do
+    cond do
+      PoetTurn.loop_ready?(user, poet) -> :running
+      user.sprite_provisioned && user.sprite_url -> :running
+      user.sprite_provisioned -> :provisioned
+      true -> :not_provisioned
+    end
+  end
 
   # A poet in the app loop answers in the app, with no sprite (card-148).
   defp dispatch_to_loop(socket, message) do
