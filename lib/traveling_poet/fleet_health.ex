@@ -112,7 +112,7 @@ defmodule TravelingPoet.FleetHealth do
 
     cond do
       poet.status != "active" -> :inactive
-      user == nil or not user.sprite_provisioned -> :inactive
+      not TravelingPoet.PoetTurn.ready?(user, poet) -> :inactive
       # Anything published today settles the day, whenever it landed. A
       # catch-up run publishes hours off the poet's usual slot, and that is
       # still today's entry.

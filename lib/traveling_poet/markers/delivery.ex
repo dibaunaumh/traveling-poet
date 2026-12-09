@@ -53,13 +53,14 @@ defmodule TravelingPoet.Markers.Delivery do
     Markers.pending_by_entry()
     |> Enum.filter(fn {_id, newest, _markers} -> NaiveDateTime.compare(newest, cutoff) != :gt end)
     |> Enum.flat_map(fn {entry_id, _newest, markers} ->
-      # `sprite_provisioned` is the real gate (same reasoning as FirstEntry): a
+      # `PoetTurn.ready?` is the real gate (same reasoning as FirstEntry): a
       # poet left on "provisioning" by a failed status flip has a working
       # sprite. Paused and errored poets stay out.
       with %Entry{status: "published"} = entry <- Repo.get(Entry, entry_id),
            %Poet{status: status} = poet when status in ["active", "provisioning"] <-
              Repo.get(Poet, entry.poet_id),
-           %User{sprite_provisioned: true} = user <- Accounts.get_user(poet.user_id),
+           %User{} = user <- Accounts.get_user(poet.user_id),
+           true <- TravelingPoet.PoetTurn.ready?(user, poet),
            false <- busy?(user.id, now),
            false <- Credits.exhausted?(user, poet),
            true <- Usage.within_budget?(user, @attempt_kind) do

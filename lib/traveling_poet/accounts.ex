@@ -156,6 +156,20 @@ defmodule TravelingPoet.Accounts do
   end
 
   @doc """
+  The bearer token a poet's tools call `/api/agent/*` with, minted once.
+  Provisioning a sprite mints it too (and keeps an existing one); a poet in
+  the app loop gets it here with no sprite (card-154).
+  """
+  def ensure_agent_api_token(%User{agent_api_token: token} = user)
+      when is_binary(token) and token != "",
+      do: {:ok, user}
+
+  def ensure_agent_api_token(%User{} = user) do
+    secret = :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
+    update_user(user, %{agent_api_token: "#{user.id}.#{secret}"})
+  end
+
+  @doc """
   Switches the reader's language: their interface and, from its next turn,
   what their poet writes in (dec-008). A no-op for the language they have.
   """

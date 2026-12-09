@@ -32,6 +32,7 @@ defmodule TravelingPoet.DailyJourneyScheduler do
     AgentSession,
     Books,
     Journal,
+    PoetTurn,
     Poets,
     Provisioner,
     Repo,
@@ -138,7 +139,7 @@ defmodule TravelingPoet.DailyJourneyScheduler do
     |> Enum.filter(fn poet ->
       user = Accounts.get_user(poet.user_id)
 
-      user != nil and user.sprite_provisioned and
+      PoetTurn.ready?(user, poet) and
         set_out?(poet) and
         past_publish_hour?(poet, now) and
         not published_today?(poet, now) and

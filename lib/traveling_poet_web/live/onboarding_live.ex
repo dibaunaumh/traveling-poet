@@ -10,7 +10,8 @@ defmodule TravelingPoetWeb.OnboardingLive do
 
   import TravelingPoetWeb.PoetComponents
 
-  alias TravelingPoet.{Accounts, Geocoder, Poets, Provisioner}
+  alias TravelingPoet.{Accounts, Geocoder, Poets}
+  alias TravelingPoet.AppLoop.NewPoets
   alias TravelingPoet.Geocoder.Destinations
   alias TravelingPoet.Poets.Presets
   alias TravelingPoet.Topics
@@ -567,8 +568,9 @@ defmodule TravelingPoetWeb.OnboardingLive do
           )
         )
 
-      # Provision in the background; JournalLive picks up :sprite_provisioned
-      Provisioner.provision_in_background(updated_user)
+      # A sprite built in the background (JournalLive picks up
+      # :sprite_provisioned), or the app loop with the first page started now
+      NewPoets.start(updated_user, poet)
 
       {:noreply,
        socket

@@ -33,7 +33,7 @@ defmodule TravelingPoet.AiC.Roster do
       user = Accounts.get_user(poet.user_id)
       latest = Journal.latest_published_entry(poet.id)
 
-      if user != nil and user.sprite_provisioned and latest != nil do
+      if TravelingPoet.PoetTurn.ready?(user, poet) and latest != nil do
         {status, reason} = status(poet, user, latest.entry_date == today)
 
         [

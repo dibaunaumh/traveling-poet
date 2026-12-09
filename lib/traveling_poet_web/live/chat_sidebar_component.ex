@@ -1,7 +1,7 @@
 defmodule TravelingPoetWeb.ChatSidebarComponent do
   use TravelingPoetWeb, :live_component
 
-  alias TravelingPoet.Chat
+  alias TravelingPoet.{Chat, Poets}
 
   require Logger
 
@@ -110,6 +110,8 @@ defmodule TravelingPoetWeb.ChatSidebarComponent do
   defp assign_sprite_status(socket, user) do
     status =
       cond do
+        # a poet in the app loop has no sprite to wait for (card-154)
+        TravelingPoet.PoetTurn.loop_ready?(user, Poets.get_poet_by_user(user.id)) -> :running
         user.sprite_provisioned && user.sprite_url -> :running
         user.sprite_provisioned -> :provisioned
         true -> :not_provisioned
