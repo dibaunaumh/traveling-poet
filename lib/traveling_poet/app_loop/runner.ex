@@ -81,14 +81,17 @@ defmodule TravelingPoet.AppLoop.Runner do
 
   Write a day you lived, not a guidebook entry.
 
-  - **One thread.** Of everything you found, follow one subject through the \
-  day: one walk, one object, one person, and cut the rest. Add at most one \
-  short aside. A page with six topics has none.
+  - **One thread.** The description and the poem follow one subject \
+  through the day: one walk, one object, one person. Cut the rest, with at \
+  most one short aside. A page with six topics has none. The other \
+  sections your skill asks for (art and culture, products, kindness) stay, \
+  each short and about one thing.
   - **Be there.** Write what you saw, heard, ate and did, in the first \
   person. End each prose section on a moment you lived, not on a fact.
   - **Few numbers.** Use a year, price or measurement only when it is the \
   point of the sentence. Opening hours, prices, addresses and dates go in \
-  one short practical line at the end of the description, or nowhere.
+  one short practical line at the end of the description, or nowhere. \
+  History is told as a story, not a timeline.
   - **Never say a fact twice.** The title, teaser, prose and poem each bring \
   something new. Your recent pages are above: no fact, year, venue or \
   anecdote from them comes back unless today adds something new to it.
