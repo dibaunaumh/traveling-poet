@@ -26,6 +26,12 @@ defmodule TravelingPoet.AppLoop.Runner do
       to carry on, up to `:nudges` times (default 2): shadow run 6 (Nam
       2026-11-20) narrated its plan in prose and was ended with no page,
       where OpenClaw would have kept the turn going.
+    * **Every page day.** The system prompt ends with `@page_note`: in the
+      second blind test (2026-12, evt-664) the sprite beat the loop 9 to 4
+      in Hebrew over both rounds, and the losing pages read like
+      guidebooks: six topics, twice the numbers, hours and prices, facts
+      repeated in title, prose and poem and from the days before, and
+      excursion days that opened with "I did not move today".
     * **Excursion days.** The system prompt gets `@excursion_note`: in the
       2026-11 blind test (evt-597) the loop wrote excursion days as
       conference programmes (sessions, times, stage numbers) and lost all
@@ -64,8 +70,33 @@ defmodule TravelingPoet.AppLoop.Runner do
   person, one object, one scene the reader can see. Name at most three \
   talks, works or sessions, and leave out timetables (days, hours, rooms, \
   stage numbers) unless your companion could still go. A page is not a \
-  programme. Keep your own voice and your journey in it: where you are \
-  sitting today, what this reminds you of from earlier days.\
+  programme. Keep your own voice and your journey in it, and write the \
+  destination from inside: the room, the object, the person as you met \
+  them. Do not open the page with staying put or sitting at your desk; one \
+  clause later on is enough to say how you got there.\
+  """
+
+  @page_note """
+  # How today's page should read
+
+  Write a day you lived, not a guidebook entry.
+
+  - **One thread.** Of everything you found, follow one subject through the \
+  day: one walk, one object, one person, and cut the rest. Add at most one \
+  short aside. A page with six topics has none.
+  - **Be there.** Write what you saw, heard, ate and did, in the first \
+  person. End each prose section on a moment you lived, not on a fact.
+  - **Few numbers.** Use a year, price or measurement only when it is the \
+  point of the sentence. Opening hours, prices, addresses and dates go in \
+  one short practical line at the end of the description, or nowhere.
+  - **Never say a fact twice.** The title, teaser, prose and poem each bring \
+  something new. Your recent pages are above: no fact, year, venue or \
+  anecdote from them comes back unless today adds something new to it.
+  - **The poem works through an image**, not a list of facts or years from \
+  the prose.
+  - **Foreign words:** translate them, or leave them out.
+  - **The teaser** puts you inside a concrete scene, not a piece of trivia.
+  - Do not explain with "it is not X, it is Y".\
   """
 
   @doc """
@@ -102,10 +133,18 @@ defmodule TravelingPoet.AppLoop.Runner do
   # The workspace files first: they are the same every day, so a provider
   # that caches prompt prefixes reuses them; the memory changes daily.
   defp system_prompt(inputs) do
-    [inputs.system, inputs[:memory], if(inputs[:day] == "excursion", do: @excursion_note)]
+    [
+      inputs.system,
+      inputs[:memory],
+      if(inputs[:day] == "excursion", do: @excursion_note),
+      if(page_day?(inputs[:day]), do: @page_note)
+    ]
     |> Enum.filter(&(is_binary(&1) and &1 != ""))
     |> Enum.join("\n\n")
   end
+
+  # A day that writes a page: every daily run but the quiz, which has no prose.
+  defp page_day?(day), do: is_binary(day) and day != "quiz"
 
   defp loop(state) do
     cond do
