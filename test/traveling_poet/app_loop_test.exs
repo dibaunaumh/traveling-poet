@@ -502,7 +502,28 @@ defmodule TravelingPoet.AppLoopTest do
       excursion = first_system.("excursion")
       assert excursion =~ "# Today is an excursion day"
       assert excursion =~ "A page is not a programme."
+      assert excursion =~ "Do not open the page with staying put"
       refute first_system.("stay") =~ "excursion day"
+    end
+
+    test "every page day ends its prompt with how the page should read, a quiz day does not" do
+      user = agent_user_fixture()
+      poet = poet_fixture(user)
+
+      first_system = fn day ->
+        agent = script_model([%{"content" => "x"}])
+        Runner.run(%{inputs(user, poet) | day: day}, shadow: true, nudges: 0)
+        {_, [first]} = Agent.get(agent, & &1)
+        hd(first["messages"])["content"]
+      end
+
+      for day <- ~w(stay move excursion) do
+        system = first_system.(day)
+        assert system =~ "# How today's page should read", day
+        assert String.ends_with?(system, ~s(Do not explain with "it is not X, it is Y".)), day
+      end
+
+      refute first_system.("quiz") =~ "How today's page should read"
     end
 
     test "a model that never stops is cut off" do
@@ -694,7 +715,7 @@ defmodule TravelingPoet.AppLoopTest do
 
       {_, [first | _] = requests} = Agent.get(agent, & &1)
       [system | _] = first["messages"]
-      assert system["content"] == "You are a poet.\n\n# Your memory\nYesterday: tiles."
+      assert system["content"] =~ ~r/\AYou are a poet.\n\n# Your memory\nYesterday: tiles.\n\n# How today's page/
       assert Enum.any?(first["tools"], &(&1["function"]["name"] == "remember"))
 
       replies =
