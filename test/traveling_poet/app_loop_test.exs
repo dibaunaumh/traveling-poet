@@ -85,6 +85,42 @@ defmodule TravelingPoet.AppLoopTest do
 
       assert {:error, "that host is not allowed"} = Web.fetch("http://a.example/")
     end
+
+    # Beatrix, 2026-12-09: a gzip body with no content-encoding reached the
+    # text regexes as raw bytes and the crash ended her run.
+    test "fetch reads an unannounced gzip body and a page that is not UTF-8" do
+      page = "<html><body><p>The bell-ringer keeps bees.</p></body></html>"
+
+      Req.Test.stub(TravelingPoet.AppLoop, fn conn ->
+        body =
+          case conn.host do
+            "gz.example" -> :zlib.gzip(page)
+            "latin.example" -> "<html><body><p>Caf" <> <<233>> <> " de la Paix</p></body></html>"
+          end
+
+        conn
+        |> Plug.Conn.put_resp_header("content-type", "text/html")
+        |> Plug.Conn.send_resp(200, body)
+      end)
+
+      assert {:ok, %{text: "The bell-ringer keeps bees."}} = Web.fetch("http://gz.example/")
+      assert {:ok, %{text: text}} = Web.fetch("http://latin.example/")
+      assert String.valid?(text) and text =~ "de la Paix"
+    end
+  end
+
+  describe "arguments" do
+    # Nam, 2026-12-10: three journal_put_finds in a row refused as invalid JSON.
+    test "a fenced object with raw newlines inside its strings is mended" do
+      raw = "```json\n{\"finds\": [{\"name\": \"Tide\", \"note\": \"line one\nline two\"}]}\n```"
+
+      assert {:ok, %{"finds" => [%{"note" => "line one\nline two"}]}} =
+               raw |> Runner.repair_json() |> Jason.decode()
+
+      # newlines between tokens and escaped quotes are left alone
+      ok = "{\n  \"a\": \"say \\\"hi\\\"\"\n}"
+      assert Runner.repair_json(ok) |> Jason.decode() == Jason.decode(ok)
+    end
   end
 
   describe "draft" do
@@ -348,6 +384,51 @@ defmodule TravelingPoet.AppLoopTest do
 
       assert %{"result" => %{"ok" => true, "missing" => ["places", "drawing"]}} =
                tool_reply.("c9")
+    end
+
+    test "a tool that raises is a failed call, not the end of the run" do
+      user = agent_user_fixture()
+      poet = poet_fixture(user)
+      {:ok, agent} = Agent.start_link(fn -> [] end)
+
+      replies = [
+        tools([call("c1", "web_fetch", %{"url" => "http://boom.example/"})]),
+        %{"content" => "Carried on."}
+      ]
+
+      {:ok, queue} = Agent.start_link(fn -> replies end)
+
+      Req.Test.stub(TravelingPoet.AppLoop, fn conn ->
+        if conn.host == "boom.example", do: raise("boom")
+
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        Agent.update(agent, &(&1 ++ [Jason.decode!(body)]))
+        reply = Agent.get_and_update(queue, fn [next | rest] -> {next, rest} end)
+
+        Req.Test.json(conn, %{
+          "choices" => [%{"message" => Map.put(reply, "role", "assistant")}],
+          "usage" => %{"prompt_tokens" => 100, "completion_tokens" => 10, "cost" => 0.001}
+        })
+      end)
+
+      result =
+        user
+        |> inputs(poet)
+        |> Map.put(:until_published, false)
+        |> Runner.run(shadow: true)
+
+      assert result.status != "error"
+      assert result.final_text == "Carried on."
+      assert [%{"tool" => "web_fetch", "status" => 500}] = result.steps
+
+      reply =
+        agent
+        |> Agent.get(&List.last/1)
+        |> Map.fetch!("messages")
+        |> Enum.find(&(&1["tool_call_id"] == "c1"))
+        |> Map.fetch!("content")
+
+      assert reply =~ "failed on the app's side"
     end
 
     test "a read with a query string reaches the endpoint whole" do

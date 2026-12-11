@@ -83,7 +83,7 @@ defmodule TravelingPoet.AppLoop.Web do
 
     with :ok <- allowed(url),
          {:ok, resp} <- get(url, 0) do
-      html = resp.body |> to_string() |> binary_slice(0, @max_bytes)
+      html = resp.body |> to_string() |> gunzip() |> binary_slice(0, @max_bytes) |> valid_utf8()
       text = if html?(resp), do: html_to_text(html), else: html
       clipped = String.slice(text, 0, max_chars)
 
@@ -204,6 +204,21 @@ defmodule TravelingPoet.AppLoop.Web do
       _ -> nil
     end
   end
+
+  # Some servers send a gzip body without saying so in content-encoding, so
+  # Req leaves it compressed. Beatrix, 2026-12-09: those bytes reached the
+  # text regexes and the crash ended her whole run.
+  defp gunzip(<<31, 139, _::binary>> = body) do
+    :zlib.gunzip(body)
+  rescue
+    _ -> body
+  end
+
+  defp gunzip(body), do: body
+
+  # A page in another charset, or one cut at @max_bytes mid-character, is
+  # not valid UTF-8, and a unicode regex raises on it.
+  defp valid_utf8(text), do: String.replace_invalid(text)
 
   @doc "Readable text of an HTML page."
   def html_to_text(html) do
