@@ -431,6 +431,52 @@ defmodule TravelingPoet.AppLoopTest do
       assert reply =~ "failed on the app's side"
     end
 
+    test "tool calls written as DSML text are run, and the markup never reaches the reply" do
+      user = agent_user_fixture()
+      poet = poet_fixture(user)
+      {:ok, agent} = Agent.start_link(fn -> [] end)
+
+      markup =
+        "Writing the page.\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name=\"journal_upsert_entry\">\n" <>
+          "<｜DSML｜ parameter name=\"entry_date\" string=\"true\">#{@date}</｜DSML｜ parameter>\n" <>
+          "<｜DSML｜ parameter name=\"title\" string=\"true\">Tiles</｜DSML｜ parameter>\n" <>
+          "</｜DSML｜ invoke>\n</｜DSML｜ calls>"
+
+      replies = [%{"content" => markup}, %{"content" => "Done.\n<｜DSML｜ calls></｜DSML｜ calls>"}]
+      {:ok, queue} = Agent.start_link(fn -> replies end)
+
+      Req.Test.stub(TravelingPoet.AppLoop, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        Agent.update(agent, &(&1 ++ [Jason.decode!(body)]))
+        reply = Agent.get_and_update(queue, fn [next | rest] -> {next, rest} end)
+
+        Req.Test.json(conn, %{
+          "choices" => [%{"message" => Map.put(reply, "role", "assistant")}],
+          "usage" => %{"prompt_tokens" => 100, "completion_tokens" => 10, "cost" => 0.001}
+        })
+      end)
+
+      result =
+        user
+        |> inputs(poet)
+        |> Map.put(:until_published, false)
+        |> Runner.run(shadow: true)
+
+      assert [%{"tool" => "journal_upsert_entry", "status" => status}] = result.steps
+      assert status < 400
+      assert result.malformed_calls == 1
+      assert result.final_text == "Done."
+
+      messages = agent |> Agent.get(&List.last/1) |> Map.fetch!("messages")
+      assistant = Enum.find(messages, &(&1["role"] == "assistant"))
+      assert assistant["content"] == "Writing the page."
+
+      assert [%{"id" => id, "function" => %{"name" => "journal_upsert_entry"}}] =
+               assistant["tool_calls"]
+
+      assert Enum.any?(messages, &(&1["role"] == "tool" and &1["tool_call_id"] == id))
+    end
+
     test "a read with a query string reaches the endpoint whole" do
       user = agent_user_fixture()
       test_pid = self()
@@ -520,7 +566,13 @@ defmodule TravelingPoet.AppLoopTest do
       for day <- ~w(stay move excursion) do
         system = first_system.(day)
         assert system =~ "# How today's page should read", day
-        assert String.ends_with?(system, ~s(Do not explain with "it is not X, it is Y".)), day
+        assert system =~ ~s(Do not explain with "it is not X, it is Y".), day
+
+        assert String.ends_with?(
+                 system,
+                 "no word about your steps, tools, checks or what you will do next."
+               ),
+               day
       end
 
       refute first_system.("quiz") =~ "How today's page should read"
@@ -715,7 +767,10 @@ defmodule TravelingPoet.AppLoopTest do
 
       {_, [first | _] = requests} = Agent.get(agent, & &1)
       [system | _] = first["messages"]
-      assert system["content"] =~ ~r/\AYou are a poet.\n\n# Your memory\nYesterday: tiles.\n\n# How today's page/
+
+      assert system["content"] =~
+               ~r/\AYou are a poet.\n\n# Your memory\nYesterday: tiles.\n\n# How today's page/
+
       assert Enum.any?(first["tools"], &(&1["function"]["name"] == "remember"))
 
       replies =
