@@ -64,11 +64,53 @@ defmodule TravelingPoet.Chat do
   reply is already saved.
   """
   def create_agent_message_once(%{user_id: user_id, content: content} = attrs) do
+    content = clean_reply(content)
+
     :global.trans({{__MODULE__, :agent_reply, user_id}, self()}, fn ->
       if recent_agent_message_exists?(user_id, content),
         do: {:ok, :duplicate},
-        else: create_message(Map.put(attrs, :role, "agent"))
+        else: create_message(attrs |> Map.put(:role, "agent") |> Map.put(:content, content))
     end)
+  end
+
+  # a paragraph about the turn itself
+  @narration ~r/\b(published|postcard|sign-?off|is live)\b|\b(the|now)\W+hello\b/i
+  # the line that hands over to the real message
+  @handover ~r/\A(published|done|entry is live|(the|your)( first)? (entry|page) is (live|published))\b|\bpostcard\b|\bsign-?off\b|\b(the|now)\W+hello\b/i
+
+  @doc """
+  A poet's reply without the line where it talks to itself about its turn.
+
+  After publishing, poets often open the reply to an app-driven turn with
+  their own step narration and a divider ("Published! Now the final step,
+  the hello." then `---`, then the real message): 68 of 242 such replies in
+  the two weeks to 2026-12-10, across 10 readers and both the sprite and the
+  loop, some naming skill files or the reader's settings. That opening is
+  dropped when it is short, comes before a divider, every paragraph of it
+  talks about the turn, and its last line hands over ("Published.", "Now
+  the postcard", "the hello", "the sign-off"). Anything else, a greeting
+  that mentions publishing, and a divider deeper in a reply, is left alone. Both savers of one reply (an open
+  chat panel and `AgentSession`) clean it the same way, so the dedup holds.
+  """
+  def clean_reply(content) when is_binary(content) do
+    case Regex.run(~r/\A(.{0,240}?)\n[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*\n\s*(.*)\z/s, content) do
+      [_, opening, rest] ->
+        if narration?(opening) and String.trim(rest) != "", do: rest, else: content
+
+      _ ->
+        content
+    end
+  end
+
+  def clean_reply(content), do: content
+
+  defp narration?(opening) do
+    paragraphs =
+      opening |> String.split(~r/\n\s*\n/) |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == ""))
+
+    paragraphs != [] and not String.starts_with?(hd(paragraphs), ["#", "**"]) and
+      Enum.all?(paragraphs, &Regex.match?(@narration, &1)) and
+      Regex.match?(@handover, List.last(paragraphs))
   end
 
   @doc """
@@ -119,6 +161,7 @@ defmodule TravelingPoet.Chat do
 
   @doc "The saved copy of a reply `create_agent_message_once/1` called a duplicate."
   def recent_agent_message(user_id, content, minutes \\ 10) do
+    content = clean_reply(content)
     cutoff = NaiveDateTime.add(NaiveDateTime.utc_now(), -minutes * 60, :second)
 
     ChatMessage
