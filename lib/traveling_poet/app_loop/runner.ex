@@ -32,6 +32,10 @@ defmodule TravelingPoet.AppLoop.Runner do
       guidebooks: six topics, twice the numbers, hours and prices, facts
       repeated in title, prose and poem and from the days before, and
       excursion days that opened with "I did not move today".
+    * **Calls written as text.** A reply whose tool calls came as DeepSeek's
+      DSML markup in its text (Beatrix 2026-12-11: three replies, no page,
+      the markup posted to her reader's chat) has them read back and run
+      (`AppLoop.TextCalls`), and markup never reaches the final reply.
     * **Excursion days.** The system prompt gets `@excursion_note`: in the
       2026-11 blind test (evt-597) the loop wrote excursion days as
       conference programmes (sessions, times, stage numbers) and lost all
@@ -51,7 +55,7 @@ defmodule TravelingPoet.AppLoop.Runner do
 
   require Logger
 
-  alias TravelingPoet.AppLoop.{Dispatch, Draft, Memory, Tools, Web}
+  alias TravelingPoet.AppLoop.{Dispatch, Draft, Memory, TextCalls, Tools, Web}
   alias TravelingPoet.Journal
 
   @api_url "https://openrouter.ai/api/v1/chat/completions"
@@ -99,7 +103,13 @@ defmodule TravelingPoet.AppLoop.Runner do
   the prose.
   - **Foreign words:** translate them, or leave them out.
   - **The teaser** puts you inside a concrete scene, not a piece of trivia.
-  - Do not explain with "it is not X, it is Y".\
+  - Do not explain with "it is not X, it is Y".
+
+  # Your reply
+
+  Your last message, once the page is published, goes to your companion's \
+  chat exactly as you write it. Make it the postcard alone: no word about \
+  your steps, tools, checks or what you will do next.\
   """
 
   @doc """
@@ -163,6 +173,7 @@ defmodule TravelingPoet.AppLoop.Runner do
         case chat(state) do
           {:ok, msg, usage} ->
             state = count_usage(state, usage)
+            {msg, state} = read_text_calls(msg, state)
             calls = msg["tool_calls"] || []
             state = %{state | messages: state.messages ++ [assistant_message(msg)]}
 
@@ -180,7 +191,7 @@ defmodule TravelingPoet.AppLoop.Runner do
                 |> loop()
 
               calls == [] ->
-                %{state | final_text: msg["content"]}
+                %{state | final_text: final_text(msg["content"])}
 
               true ->
                 calls |> Enum.reduce(state, &run_call/2) |> loop()
@@ -191,6 +202,36 @@ defmodule TravelingPoet.AppLoop.Runner do
         end
     end
   end
+
+  # A reply that wrote its tool calls as text (TextCalls) has them run as
+  # if sent; each such reply counts as malformed.
+  defp read_text_calls(msg, state) do
+    if (msg["tool_calls"] || []) == [] and TextCalls.markup?(msg["content"]) do
+      case TextCalls.extract(msg["content"], "text-#{state.model_calls}") do
+        {[], _text} ->
+          {msg, state}
+
+        {calls, text} ->
+          Logger.info("AppLoop.Runner: read #{length(calls)} tool call(s) written as text")
+          msg = msg |> Map.put("tool_calls", calls) |> Map.put("content", text)
+          {msg, %{state | malformed: state.malformed + 1}}
+      end
+    else
+      {msg, state}
+    end
+  end
+
+  # What reaches the reader's chat never carries tool-call markup.
+  defp final_text(content) when is_binary(content) do
+    if TextCalls.markup?(content) do
+      {_calls, text} = TextCalls.extract(content)
+      if text == "", do: nil, else: text
+    else
+      content
+    end
+  end
+
+  defp final_text(content), do: content
 
   # A long turn reads more than one model call can hold: composing a book
   # reads every chapter of the journey (Hilma's: 43 chapters, 100 pages).
