@@ -230,12 +230,14 @@ defmodule TravelingPoet.AppLoop.Runner do
            }, %{state | malformed: state.malformed + 1}, false}
       end
 
-    step = %{
-      "tool" => name,
-      "status" => status,
-      "ms" => System.monotonic_time(:millisecond) - started,
-      "error" => if(status >= 400, do: reply |> error_text() |> String.slice(0, 300))
-    }
+    step =
+      %{
+        "tool" => name,
+        "status" => status,
+        "ms" => System.monotonic_time(:millisecond) - started,
+        "error" => if(status >= 400, do: reply |> error_text() |> String.slice(0, 300))
+      }
+      |> with_raw(raw, status)
 
     reply = if wrap?, do: wrap(name, status, reply), else: reply
     content = reply |> Jason.encode!() |> cap(name)
@@ -246,6 +248,22 @@ defmodule TravelingPoet.AppLoop.Runner do
         messages: state.messages ++ [%{role: "tool", tool_call_id: call["id"], content: content}]
     }
   end
+
+  # A refused call keeps how its arguments began and ended, so the next
+  # malformed-JSON day can be read rather than guessed at.
+  defp with_raw(step, raw, 400) when is_binary(raw) do
+    if step["error"] =~ "not valid JSON" do
+      Map.put(step, "raw", %{
+        "bytes" => byte_size(raw),
+        "head" => String.slice(raw, 0, 300),
+        "tail" => String.slice(raw, -200, 200)
+      })
+    else
+      step
+    end
+  end
+
+  defp with_raw(step, _raw, _status), do: step
 
   # `:on_step` hears each tool call as it starts, before it runs: a turn
   # somebody is watching can say what the poet is doing (AppLoop.Progress).
@@ -264,14 +282,54 @@ defmodule TravelingPoet.AppLoop.Runner do
   defp decode_args(""), do: {:ok, %{}}
   defp decode_args(args) when is_map(args), do: {:ok, args}
 
+  # Nam, 2026-12-10: three journal_put_finds in a row came back as invalid
+  # JSON and the run ran out of time retrying. The usual slips are a code
+  # fence around the object and raw newlines inside a string, so those are
+  # mended before the call is refused.
   defp decode_args(raw) when is_binary(raw) do
+    with :error <- decode_map(raw), do: decode_map(repair_json(raw))
+  end
+
+  defp decode_args(_), do: :error
+
+  defp decode_map(raw) do
     case Jason.decode(raw) do
       {:ok, args} when is_map(args) -> {:ok, args}
       _ -> :error
     end
   end
 
-  defp decode_args(_), do: :error
+  @doc false
+  def repair_json(raw) do
+    raw
+    |> String.trim()
+    |> String.replace(~r/\A```(?:json)?\s*|\s*```\z/, "")
+    |> escape_controls(false, false, [])
+  end
+
+  # Walks the text once, escaping newlines and tabs only inside strings.
+  defp escape_controls(<<>>, _in, _esc, acc), do: acc |> Enum.reverse() |> IO.iodata_to_binary()
+
+  defp escape_controls(<<c, rest::binary>>, true, true, acc),
+    do: escape_controls(rest, true, false, [c | acc])
+
+  defp escape_controls(<<?\\, rest::binary>>, true, false, acc),
+    do: escape_controls(rest, true, true, [?\\ | acc])
+
+  defp escape_controls(<<?", rest::binary>>, in_str, _, acc),
+    do: escape_controls(rest, not in_str, false, [?" | acc])
+
+  defp escape_controls(<<?\n, rest::binary>>, true, _, acc),
+    do: escape_controls(rest, true, false, ["\\n" | acc])
+
+  defp escape_controls(<<?\r, rest::binary>>, true, _, acc),
+    do: escape_controls(rest, true, false, ["\\r" | acc])
+
+  defp escape_controls(<<?\t, rest::binary>>, true, _, acc),
+    do: escape_controls(rest, true, false, ["\\t" | acc])
+
+  defp escape_controls(<<c, rest::binary>>, in_str, _, acc),
+    do: escape_controls(rest, in_str, false, [c | acc])
 
   defp execute(name, args, state) do
     case policy(name, args, state) do
@@ -283,9 +341,23 @@ defmodule TravelingPoet.AppLoop.Runner do
         {status, reply, %{state | draft: draft}}
 
       :allow ->
-        {status, reply} = carry_out(name, args, state)
+        {status, reply} = safely_carry_out(name, args, state)
         {status, reply, state}
     end
+  end
+
+  # A tool that raises is one failed call the model can work around, not
+  # the end of the run (Beatrix, 2026-12-09: one web_fetch crash lost the day).
+  defp safely_carry_out(name, args, state) do
+    carry_out(name, args, state)
+  rescue
+    e ->
+      Logger.error("AppLoop.Runner: #{name} raised: #{Exception.message(e)}")
+
+      {500,
+       %{
+         "error" => "#{name} failed on the app's side. Try another source or carry on without it."
+       }}
   end
 
   @doc """

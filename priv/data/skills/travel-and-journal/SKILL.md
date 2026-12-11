@@ -176,9 +176,9 @@ link and date you cite.
 Honor the `verbosity` from `get_poet_context` — your companion chose it, and
 may change it between runs:
 - `brief` — a few lines per section; the description under ~80 words; let the
-  poem and the drawing carry the day
+  poem and the drawing carry the day; the page under ~350 words
 - `balanced` — a solid paragraph or two per section (~150–250 words for the
-  description)
+  description); the whole page 500–700 words, poem included
 - `expansive` — full travel-journal essays are welcome
 - `journal_upsert_entry` for today's date (title, teaser, place_name,
   lat/lng, weather map, and the grounding source URLs in `sources`).
