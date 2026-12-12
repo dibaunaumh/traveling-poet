@@ -3,13 +3,13 @@ defmodule TravelingPoet.AppLoop.Live do
   The daily run written by the app-side loop for real (card-146): no sprite
   and no OpenClaw, and every write goes to the real endpoints.
 
-  It is switched on per poet with `settings["app_loop"] = "live"`, and it
-  is off for every poet until Udi says otherwise. `DailyJourneyScheduler`
-  calls `run/3` in place of `AgentSession.run/3`. Everything around the
-  call is the scheduler's, unchanged: the debit, the verdict read from the
-  journal (`finish_run/6`), the refund, the retries and what follows a
-  publish. A live poet still has its sprite for chat and the other turns,
-  which have their own cards (card-147 onwards).
+  It is switched on per poet with `settings["app_loop"] = "live"`; since
+  2026-12-11 every poet has it (dec-026). `DailyJourneyScheduler` calls
+  `run/3` in place of `AgentSession.run/3`. Everything around the call is
+  the scheduler's, unchanged: the debit, the verdict read from the journal
+  (`finish_run/6`), the refund, the retries and what follows a publish.
+  Every other turn of a live poet runs in `AppLoop.Turn` (through
+  `PoetTurn`). The whole design is in `docs/app-loop.md`.
 
   The run keeps the shape a sprite turn has. The trigger and the reply go
   into the chat on the system channel, as `AgentSession` puts them, and the
