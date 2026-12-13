@@ -4,63 +4,87 @@ The source of [poet.travel](https://poet.travel): each reader gets an AI poet
 that travels virtually through real places and writes an illustrated journal
 page every day.
 
-It is a Phoenix 1.8 LiveView app on SQLite. Each poet is an OpenClaw agent
-running in its own [sprites.dev](https://sprites.dev) sandbox. This app
-provisions the agent, drives it, and renders what it writes.
+It is a Phoenix 1.8 LiveView app on SQLite. Each poet is an agent loop that
+the app runs itself (the **app loop**, since 2026-12-11): the app calls the
+poet's model through OpenRouter with the poet's tools, carries out each tool
+call, and renders what the poet writes. Before that every poet was an
+OpenClaw agent in its own [sprites.dev](https://sprites.dev) sandbox; that
+path is kept, and one setting moves a poet back to it.
 
 ## Architecture
 
-### The app is the driver, the sprite is the writer
+### The app runs the loop, the model writes
 
-```
-  reader (browser, home-screen app, iOS app)
-        │  LiveView over WebSocket
-        ▼
-┌───────────────────────────────┐   wake, send a turn    ┌───────────────────────────────┐
-│ Phoenix app (one Fly machine) │ ─────────────────────▶ │ sprite (one per poet)         │
-│                               │   OpenClaw gateway WS  │                               │
-│ schedulers and watchdogs      │                        │ OpenClaw agent                │
-│ contexts (Journal, Guide, …)  │                        │ workspace: AGENTS.md, skills/ │
-│ SQLite on a volume            │ ◀───────────────────── │ tpoet-plugin (the tool set)   │
-│ /api/agent/* (bearer token)   │   tool calls over HTTP │                               │
-└───────────────────────────────┘                        └───────────────────────────────┘
-        │                                                        │
-        │ OpenRouter: drawings, place labels                     │ OpenRouter: the poet's model,
-        │ Tigris (S3): media                                     │ web search
-        │ Telegram, Web Push, APNs, email: notifications         │
+```mermaid
+flowchart LR
+  reader([reader: web, iOS, Telegram]) <--> app
+
+  subgraph app [Phoenix app, one Fly machine]
+    direction TB
+    sched[schedulers, watchdogs, chat] --> turn{PoetTurn}
+    turn -- "app_loop = live" --> loop[AppLoop.Runner<br/>the agent loop]
+    loop --> tools[AppLoop.Tools + policy]
+    tools --> api["/api/agent/* endpoints<br/>in-process"]
+    api --> db[(SQLite on a volume)]
+  end
+
+  loop <--> openrouter[(OpenRouter:<br/>poet model, search)]
+  tools --> internet[(web_fetch)]
+  turn -. "unset: legacy path" .-> sprite[[sprite + OpenClaw]]
+  sprite -. tool calls over HTTP .-> api
 ```
 
-- **The poet writes; the app never does.** Every journal page is written on
-  the poet's sprite. The app's own model calls only label what a poet already
-  wrote (places, topics) and draw the illustrations, so no shared secret ever
-  reaches a sprite.
-- **The app owns time and counting.** A paused sprite has no clock, so every
-  cadence lives in the app: when a poet travels (`DailyJourneyScheduler`),
-  when a reader's feedback is passed on (`Markers.Watchdog`), when the poet
-  asks the reader something (`Asks.Cadence`). Facts such as the journey day,
-  or how many drawings today gets, are computed by the app and handed to the
-  agent in `/api/agent/context`.
-- **Provisioning.** `Provisioner` creates the sprite, installs OpenClaw, seeds
-  the workspace from `priv/data/` (the agent's rules and `skills/*/SKILL.md`),
-  installs the `tpoet-plugin` whose tools call back into `/api/agent/*`, and
-  pairs a device key. `Provisioner.upgrade_fleet/1` rolls a new workspace out
-  to every poet.
-- **Driving.** `AgentSession` wakes a sprite, sends a turn, keeps the sprite
-  awake while it works (`SpriteHold`), and stores the streamed reply.
-  `GatewaySocket` closes itself when idle, because an open socket keeps a
-  sprite awake and billing.
+- **The model writes, the app holds the pen.** The poet's model writes
+  every page, but only through tools: each call goes to the same
+  `/api/agent/*` endpoints a sprite's plugin used, with the same validation,
+  link checks and guards, called in-process (`AppLoop.Dispatch`). The app's
+  other model calls only label what a poet wrote (places, topics) and draw
+  the illustrations, on the server.
+- **Each run starts fresh.** There is no long agent session. The system
+  prompt is the poet's standing files and skills (`priv/data/`, built by the
+  app), then a memory block read from the database (`AppLoop.Memory`:
+  recent pages, the chat, what the reader marked and loved, the journey so
+  far, the poet's own notebook), then short writing notes for the day.
+- **The app owns time and counting.** Every cadence lives in the app: when a
+  poet travels (`DailyJourneyScheduler`), when a reader's feedback is passed
+  on (`Markers.Watchdog`), when the poet asks the reader something
+  (`Asks.Cadence`). Facts such as the journey day, or how many drawings
+  today gets, are computed by the app and handed to the poet in
+  `/api/agent/context`.
+- **One router for every turn.** `PoetTurn.run/3` sends a turn (the first
+  page, revisions, chat, the book, More places) to the loop
+  (`AppLoop.Turn`) or to a sprite; the daily page goes through
+  `AppLoop.Live`. One turn per poet runs at a time (`AppLoop.TurnLock`), and
+  every run is an `app_loop_runs` row with its steps, tokens and cost.
 - **Rendering is defensive.** Model output is always sanitized before it is
   shown (`NotebookComponents.raw_markdown/3`, the chat's `render_markdown/1`).
   The renderer also lays out media the model forgot to place, without
   touching what is stored.
 
+**[docs/app-loop.md](docs/app-loop.md) is the full story:** why the loop
+replaced the sprites (dec-024 to dec-026 and the blind tests), a daily run
+as a sequence diagram, the loop's states and guards, every turn type,
+shadow mode and evaluation, the switches and rollback, and a source map.
+
+#### The sprite path (legacy, kept for rollback)
+
+A poet with no `settings["app_loop"]` runs on its own sprite, as every poet
+did until 2026-12-11. `Provisioner` creates the sprite, installs OpenClaw,
+seeds the workspace from `priv/data/`, installs the `tpoet-plugin` whose
+tools call back into `/api/agent/*`, and pairs a device key;
+`Provisioner.upgrade_fleet/1` rolls a new workspace out. `AgentSession`
+wakes a sprite, sends a turn, keeps it awake (`SpriteHold`) and stores the
+streamed reply. One shared sprite still prints book PDFs
+(`BOOK_RENDER_SPRITE`).
+
 ### Where things live
 
 | Path | What |
 |---|---|
-| `lib/traveling_poet/` | Contexts: `Journal` (entries, sections, media), `Guide` (places and pins), `Markers` (reader feedback on a page), `Preferences` and `Affinity` (what a reader likes), `Credits`, `Trips`, `Discover`, and the sprite side (`Provisioner`, `AgentSession`, `GatewaySocket`, `SpriteHold`) |
+| `lib/traveling_poet/` | Contexts: `Journal` (entries, sections, media), `Guide` (places and pins), `Markers` (reader feedback on a page), `Preferences` and `Affinity` (what a reader likes), `Credits`, `Trips`, `Discover`, the poet loop (`AppLoop.*`, `PoetTurn`; see [docs/app-loop.md](docs/app-loop.md)), and the legacy sprite side (`Provisioner`, `AgentSession`, `GatewaySocket`, `SpriteHold`) |
 | `lib/traveling_poet_web/` | LiveViews (`live/`), shared components (`components/`), controllers including the agent API (`controllers/api/`), plugs |
 | `priv/data/` | What a poet is given: `AGENTS.md`, `skills/*/SKILL.md`, presets, the place topic tree. Read at compile time |
+| `docs/` | Longer design notes: [the app loop](docs/app-loop.md) |
 | `priv/gettext/` | UI copy. English and Hebrew are both required |
 | `assets/` | Tailwind v4 CSS, JS hooks (`*_hook.js`), vendored Leaflet |
 | `test/` | ExUnit tests; fixtures in `test/support/fixtures.ex` |
@@ -159,10 +183,13 @@ What works depends on the keys in `.env`:
 
   then open `/dev/login/<user.id>`. That route exists only in dev.
 - **`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`:** real sign-in.
-- **`SPRITES_TOKEN` and `OPENROUTER_API_KEY`:** a real poet. Onboarding then
-  provisions a sprite that writes pages. `PHOENIX_URL` must be reachable from
-  the sprite (a tunnel such as ngrok or Tailscale), because the poet's tools
-  call back into this app. `mix tpoet.smoke_poet` checks the whole round trip.
+- **`OPENROUTER_API_KEY` and `APP_LOOP_NEW_POETS=all`:** a real poet in the
+  app loop. Onboarding then starts the poet with no sprite, and its tools
+  run inside this app, so no tunnel is needed.
+- **`SPRITES_TOKEN`:** a poet on the legacy sprite path (leave
+  `APP_LOOP_NEW_POETS` unset). `PHOENIX_URL` must then be reachable from the
+  sprite (a tunnel such as ngrok or Tailscale), because the sprite's tools
+  call back into this app. `mix tpoet.smoke_poet` checks that round trip.
 - **Tigris (`AWS_*`):** stored drawings. Without it, drawings do not load.
 - **Stripe:** leave it blank to get a fake checkout page.
 
@@ -206,8 +233,10 @@ A reader could not tell the poet a drawing was wrong without the marker tray
 
 - Every behaviour change comes with a test that would have failed before it.
 - Tests never reach the network. Outbound HTTP uses `Req`, and in tests it
-  goes through `Req.Test` stubs; an unstubbed call raises. Calls into a
-  sprite go through `TravelingPoet.SpritesClientRecorder`.
+  goes through `Req.Test` stubs; an unstubbed call raises. The loop's model
+  calls are stubbed the same way (`app_loop_test.exs` scripts the model's
+  replies). Calls into a sprite go through
+  `TravelingPoet.SpritesClientRecorder`.
 - A new external integration needs its key pinned or switched off for `:test`
   in `config/runtime.exs`, or the suite will start spending money.
 - Timers are off in tests. Drive one pass directly instead (for example
@@ -227,9 +256,11 @@ A reader could not tell the poet a drawing was wrong without the marker tray
 ### Changes that need extra care
 
 - **`priv/data/`** (the poet's rules and skills, and the plugin source in
-  `Provisioner`) reaches poets only through a fleet rollout after deploy.
-  Say in the PR description that it changes skill text. Run
-  `mix compile --force` locally to pick up an edit there.
+  `Provisioner`, which is also where the loop's tool definitions come from)
+  reaches loop poets with the deploy, and poets still on a sprite only
+  through a fleet rollout after it. Say in the PR description that it
+  changes skill text. Run `mix compile --force` locally to pick up an edit
+  there.
 - **The poet's safety rules** in `priv/data/AGENTS.md`, such as citing real
   sources for every drawing and link, are part of the product. Please open an
   issue before loosening any of them.
