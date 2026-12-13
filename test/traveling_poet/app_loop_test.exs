@@ -431,6 +431,75 @@ defmodule TravelingPoet.AppLoopTest do
       assert reply =~ "failed on the app's side"
     end
 
+    test "a live run tells Alice-in-Context of each tool call, as the sprite did; a shadow run does not" do
+      user = agent_user_fixture()
+      poet = poet_fixture(user)
+      test_pid = self()
+
+      Application.put_env(:alice_in_context, :endpoint, "http://aic.test")
+      Application.put_env(:alice_in_context, :token, "tok")
+
+      on_exit(fn ->
+        Application.delete_env(:alice_in_context, :endpoint)
+        Application.delete_env(:alice_in_context, :token)
+      end)
+
+      Req.Test.stub(AliceInContext, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test_pid, {:aic_batch, Jason.decode!(body)})
+        Req.Test.json(%Plug.Conn{conn | status: 202}, %{status: "accepted"})
+      end)
+
+      Req.Test.allow(AliceInContext, self(), Process.whereis(AliceInContext.Outbox))
+
+      run = fn shadow? ->
+        replies = [
+          tools([
+            call("c1", "web_fetch", %{"url" => "http://boom.example/"}),
+            call("c2", "remember", %{"note" => "The ferry leaves at nine."})
+          ]),
+          %{"content" => "Carried on."}
+        ]
+
+        {:ok, queue} = Agent.start_link(fn -> replies end)
+
+        Req.Test.stub(TravelingPoet.AppLoop, fn conn ->
+          if conn.host == "boom.example", do: raise("boom")
+          reply = Agent.get_and_update(queue, fn [next | rest] -> {next, rest} end)
+
+          Req.Test.json(conn, %{
+            "choices" => [%{"message" => Map.put(reply, "role", "assistant")}],
+            "usage" => %{"prompt_tokens" => 100, "completion_tokens" => 10, "cost" => 0.001}
+          })
+        end)
+
+        user |> inputs(poet) |> Map.put(:until_published, false) |> Runner.run(shadow: shadow?)
+      end
+
+      assert %{steps: [%{"status" => 500}, %{"status" => ok}]} = run.(false)
+      assert ok < 400
+      AliceInContext.Outbox.flush()
+      assert_receive {:aic_batch, %{"events" => events}}, 2_000
+
+      assert Enum.map(events, &{&1["verb"], &1["metadata"]["tool"]}) == [
+               {"tool_start", "web_fetch"},
+               {"tool_error", "web_fetch"},
+               {"tool_start", "remember"},
+               {"tool_result", "remember"}
+             ]
+
+      [start, error | _] = events
+      assert start["type"] == "activity" and error["type"] == "error"
+      assert start["metadata"]["channel"] == "loop" and start["metadata"]["call_id"] == "c1"
+      assert start["metadata"]["args"] == %{"url" => "http://boom.example/"}
+      assert start["hints"]["address"] =~ ~r{^Operate/inner/Fleet/.+/web_fetch$}
+      assert error["body"]["text"] =~ "failed on the app's side"
+
+      run.(true)
+      AliceInContext.Outbox.flush()
+      refute_receive {:aic_batch, _}, 300
+    end
+
     test "tool calls written as DSML text are run, and the markup never reaches the reply" do
       user = agent_user_fixture()
       poet = poet_fixture(user)
