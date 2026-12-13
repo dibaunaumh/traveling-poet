@@ -300,10 +300,20 @@ defmodule TravelingPoet.AppLoop.Runner do
     {status, reply, state, wrap?} =
       case decode_args(raw) do
         {:ok, args} ->
-          case execute(name, args, state) do
-            {:loop, status, reply, state} -> {status, reply, state, false}
-            {status, reply, state} -> {status, reply, state, true}
-          end
+          tap(state, call, name, "start", %{"args" => args})
+
+          {status, reply, state, wrap?} =
+            case execute(name, args, state) do
+              {:loop, status, reply, state} -> {status, reply, state, false}
+              {status, reply, state} -> {status, reply, state, true}
+            end
+
+          tap(state, call, name, if(status >= 400, do: "error", else: "result"), %{
+            "durationMs" => System.monotonic_time(:millisecond) - started,
+            "result" => if(status >= 400, do: reply |> error_text() |> String.slice(0, 300))
+          })
+
+          {status, reply, state, wrap?}
 
         :error ->
           {400,
@@ -330,6 +340,29 @@ defmodule TravelingPoet.AppLoop.Runner do
       | steps: state.steps ++ [step],
         messages: state.messages ++ [%{role: "tool", tool_call_id: call["id"], content: content}]
     }
+  end
+
+  # Alice-in-Context sees each call a live poet makes, as it saw the sprite's
+  # tool frames (GatewaySocket): a start, then a result or an error. Each
+  # start is a leaf on the poet's branch of the day's tree; without them the
+  # branches went bare when the fleet moved to the loop (2026-12-11). A shadow
+  # run is a rehearsal and stays out of it.
+  defp tap(%{shadow?: true}, _call, _name, _phase, _data), do: :ok
+
+  defp tap(state, call, name, phase, data) do
+    case state.inputs[:user] do
+      %{id: user_id} ->
+        TravelingPoet.AiC.tool_event(
+          user_id,
+          Map.merge(
+            %{"name" => name, "phase" => phase, "toolCallId" => call["id"], "channel" => "loop"},
+            Map.reject(data, fn {_k, v} -> is_nil(v) end)
+          )
+        )
+
+      _ ->
+        :ok
+    end
   end
 
   # A refused call keeps how its arguments began and ended, so the next

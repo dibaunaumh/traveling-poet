@@ -56,7 +56,11 @@ defmodule TravelingPoet.AiC do
 
   # -- events ------------------------------------------------------------
 
-  @doc "A tool event frame from the OpenClaw gateway (`stream: \"tool\"`)."
+  @doc """
+  A tool call, as a frame from the OpenClaw gateway (`stream: \"tool\"`) or
+  from the app loop (`AppLoop.Runner`, `"channel" => "loop"`). Each is one
+  leaf on the poet's branch of the day's tree in Alice-in-Context's forest.
+  """
   def tool_event(user_id, data) when is_map(data) do
     with %{} = poet <- poet_of(user_id) do
       name = data["name"] || data["tool"] || data["toolName"] || "tool"
@@ -76,7 +80,7 @@ defmodule TravelingPoet.AiC do
             tool: name,
             phase: phase,
             call_id: data["toolCallId"] || data["id"],
-            channel: "sprite",
+            channel: data["channel"] || "sprite",
             args: scalar_args(data["args"] || data["input"])
           }),
         metrics: Map.take(data, ["durationMs", "duration_ms"]) |> normalize_metrics()
