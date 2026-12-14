@@ -1179,6 +1179,94 @@ defmodule TravelingPoetWeb.AgentApiTest do
     assert model == TravelingPoet.Illustrations.model()
   end
 
+  test "a drawing tells Alice-in-Context what it cost and which model drew it", %{conn: conn} do
+    Application.put_env(:traveling_poet, :openrouter_api_key, "test-key")
+    Application.put_env(:alice_in_context, :endpoint, "http://aic.test")
+    Application.put_env(:alice_in_context, :token, "tok")
+
+    on_exit(fn ->
+      Application.put_env(:traveling_poet, :openrouter_api_key, nil)
+      Application.delete_env(:alice_in_context, :endpoint)
+      Application.delete_env(:alice_in_context, :token)
+    end)
+
+    test_pid = self()
+
+    Req.Test.stub(AliceInContext, fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+      send(test_pid, {:aic_batch, Jason.decode!(body)})
+      Req.Test.json(%Plug.Conn{conn | status: 202}, %{status: "accepted"})
+    end)
+
+    Req.Test.allow(AliceInContext, self(), Process.whereis(AliceInContext.Outbox))
+
+    png = Base.encode64(<<137, 80, 78, 71, 13, 10, 26, 10>>)
+
+    # the upload half needs S3, which no test can reach; the drawing is
+    # reported before any bytes are stored
+    generate = fn params ->
+      try do
+        post(conn, ~p"/api/agent/illustrations", params)
+      catch
+        :exit, _ -> :no_s3
+      end
+    end
+
+    drawings = fn ->
+      AliceInContext.Outbox.flush()
+      assert_receive {:aic_batch, %{"events" => events}}, 2_000
+      Enum.filter(events, &(&1["verb"] == "generate_drawing"))
+    end
+
+    supply = %{
+      "account" => "openrouter-main",
+      "component" => "illustrations",
+      "units" => 1,
+      "unit" => "image"
+    }
+
+    # a spot, on the Image API, with OpenRouter's cost on the answer
+    Req.Test.stub(TravelingPoet.Illustrations, fn conn ->
+      Req.Test.json(conn, %{
+        "data" => [%{"b64_json" => png, "media_type" => "image/png"}],
+        "usage" => %{"cost" => 0.0197}
+      })
+    end)
+
+    generate.(%{prompt: "a door knocker", kind: "spot"})
+
+    assert [spot] = drawings.()
+    assert spot["type"] == "activity"
+    assert spot["metrics"]["cost_usd"] == 0.0197
+    assert is_integer(spot["metrics"]["duration_ms"])
+    assert spot["metadata"]["supply"] == supply
+
+    assert spot["subjects"] == [
+             %{"kind" => "model", "id" => "test/spot-image-model", "source" => "openrouter"}
+           ]
+
+    # a main drawing whose answer names no cost: still a supply, never a guessed cost
+    Req.Test.stub(TravelingPoet.Illustrations, fn conn ->
+      Req.Test.json(conn, %{
+        "choices" => [
+          %{
+            "message" => %{
+              "images" => [%{"image_url" => %{"url" => "data:image/png;base64," <> png}}]
+            }
+          }
+        ]
+      })
+    end)
+
+    generate.(%{prompt: "the harbour at dusk"})
+
+    assert [main] = drawings.()
+    assert main["metadata"]["supply"] == supply
+    refute Map.has_key?(main["metrics"] || %{}, "cost_usd")
+    model = TravelingPoet.Illustrations.model()
+    assert [%{"kind" => "model", "id" => ^model}] = main["subjects"]
+  end
+
   describe "About you (card-125)" do
     test "the poet drafts the note, reads it back, and only suggests once it is the reader's",
          %{conn: conn, poet: poet} do
