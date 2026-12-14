@@ -409,6 +409,23 @@ defmodule TravelingPoet.AiC do
     })
   end
 
+  # The OpenRouter account the drawings are paid from, as AiC's suppliers know it.
+  @drawing_supply %{
+    "account" => "openrouter-main",
+    "component" => "illustrations",
+    "units" => 1,
+    "unit" => "image"
+  }
+
+  @doc """
+  A drawing was made (or failed) on `model`, the model that drew it. A made one
+  carries OpenRouter's reported cost as `cost_usd`, left out when OpenRouter
+  reported none (never an estimate), and `metadata.supply`, which is how AiC
+  counts it against the account. Only this event carries `supply`: the
+  drawing's `image_gen` usage row must not be counted a second time. Supplier
+  details stay out of `subjects`, whose first non-model entry the forest reads
+  as the drawing's subject.
+  """
   def illustration(user_id, model, result) do
     poet = poet_of(user_id)
 
@@ -421,6 +438,7 @@ defmodule TravelingPoet.AiC do
           recipient: service_party("illustrations"),
           subjects: [%{kind: "model", id: to_string(model), source: "openrouter"}],
           metrics: %{} |> put_metric("cost_usd", cost) |> put_metric("duration_ms", ms),
+          metadata: %{"supply" => @drawing_supply},
           privacy: "internal"
         })
 

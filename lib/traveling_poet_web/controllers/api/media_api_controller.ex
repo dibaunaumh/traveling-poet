@@ -56,12 +56,8 @@ defmodule TravelingPoetWeb.Api.MediaApiController do
                String.trim(prompt) <> TravelingPoet.Illustrations.style_suffix(params["kind"]),
                params["kind"]
              ) do
-          {:ok, bytes, content_type} ->
-            TravelingPoet.AiC.illustration(
-              user.id,
-              TravelingPoet.Illustrations.model(),
-              {:ok, %{cost: nil, ms: nil}}
-            )
+          {:ok, bytes, content_type, call} ->
+            TravelingPoet.AiC.illustration(user.id, call.model, {:ok, call})
 
             do_create(
               conn,
@@ -74,7 +70,7 @@ defmodule TravelingPoetWeb.Api.MediaApiController do
           {:error, reason} ->
             TravelingPoet.AiC.illustration(
               user.id,
-              TravelingPoet.Illustrations.model(),
+              TravelingPoet.Illustrations.model_for(params["kind"]),
               {:error, reason}
             )
 

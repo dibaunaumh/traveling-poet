@@ -88,12 +88,17 @@ defmodule TravelingPoet.Illustrations do
 
   @doc """
   Generates an image for the prompt, with the model for `kind`.
-  Returns {:ok, bytes, content_type} | {:error, reason}.
+  Returns `{:ok, bytes, content_type, call}` | `{:error, reason}`, where `call`
+  is `%{model, cost, ms}`: the model that drew it, OpenRouter's reported USD
+  (nil when it reports none) and how long the call took.
   """
   def generate(prompt, kind \\ nil) when is_binary(prompt) do
-    case request(prompt, model: model_for(kind)) do
-      {:ok, %{bytes: bytes, content_type: content_type}} ->
-        {:ok, trim_letterbox(bytes, content_type), content_type}
+    model = model_for(kind)
+
+    case request(prompt, model: model) do
+      {:ok, %{bytes: bytes, content_type: content_type, cost: cost, ms: ms}} ->
+        {:ok, trim_letterbox(bytes, content_type), content_type,
+         %{model: model, cost: cost, ms: ms}}
 
       {:error, reason} ->
         {:error, reason}

@@ -80,6 +80,65 @@ defmodule TravelingPoet.AiCTest do
     assert err["body"] == %{"text" => "boom"}
   end
 
+  @drawing_supply %{
+    "account" => "openrouter-main",
+    "component" => "illustrations",
+    "units" => 1,
+    "unit" => "image"
+  }
+
+  test "a drawing carries OpenRouter's cost and its supply; the subjects stay the model alone", %{
+    user: user
+  } do
+    AiC.illustration(user.id, "test/spot-image-model", {:ok, %{cost: 0.0197, ms: 840}})
+
+    [ev] = sent()
+    assert ev["verb"] == "generate_drawing" and ev["type"] == "activity"
+    assert ev["metrics"] == %{"cost_usd" => 0.0197, "duration_ms" => 840}
+    assert ev["metadata"]["supply"] == @drawing_supply
+
+    # the forest reads the first subject that is not a tool or a model as the
+    # drawing's subject, so the supplier account must not be one
+    assert ev["subjects"] == [
+             %{"kind" => "model", "id" => "test/spot-image-model", "source" => "openrouter"}
+           ]
+  end
+
+  test "a drawing OpenRouter put no cost on still names its supply, with no cost at all", %{
+    user: user
+  } do
+    AiC.illustration(user.id, "google/gemini-2.5-flash-image", {:ok, %{cost: nil, ms: nil}})
+
+    [ev] = sent()
+    assert ev["verb"] == "generate_drawing"
+    assert ev["metadata"]["supply"] == @drawing_supply
+    refute Map.has_key?(ev["metrics"] || %{}, "cost_usd")
+  end
+
+  test "a failed drawing is an error with no supply", %{user: user} do
+    AiC.illustration(user.id, "test/spot-image-model", {:error, "image API returned 502"})
+
+    [ev] = sent()
+    assert ev["type"] == "error" and ev["verb"] == "generate_drawing"
+    refute Map.has_key?(ev["metadata"] || %{}, "supply")
+  end
+
+  # The usage row a stored drawing leaves (MediaApiController): the drawing is
+  # counted on generate_drawing, so this one names no supply, and Usage's
+  # per-kind estimate stays in the app's own ledger.
+  test "a drawing's image_gen usage row carries no supply and no estimated cost", %{user: user} do
+    {:ok, row} =
+      TravelingPoet.Usage.record(user.id, "image_gen", %{metadata: %{"media_id" => 7}})
+
+    assert row.cost_cents_est > 0
+
+    [ev] = sent()
+    assert ev["verb"] == "image_gen"
+    refute Map.has_key?(ev["metadata"], "supply")
+    refute Map.has_key?(ev["metrics"] || %{}, "cost_cents_est")
+    refute Map.has_key?(ev["metrics"] || %{}, "cost_usd")
+  end
+
   test "reader text is human_authored, app triggers are internal", %{user: user, poet: poet} do
     AiC.turn_requested(user, "web", "Where to tomorrow?")
     AiC.turn_requested(user, "system", "/travel-and-journal")
