@@ -459,3 +459,50 @@ config :alice_in_context,
   token: System.get_env("AIC_TOKEN"),
   secret: System.get_env("AIC_SECRET"),
   source: "traveling-poet"
+
+# Grafana (docs/observability/grafana.md). Each part is idle until its
+# variables are set, and the test env never ships anything.
+#   traces:     OTEL_EXPORTER_OTLP_ENDPOINT (+ OTEL_EXPORTER_OTLP_HEADERS),
+#               read by the exporter itself
+#   metrics:    METRICS_TOKEN guards GET /metrics for Grafana's scrape
+#   dashboards: GRAFANA_URL + GRAFANA_TOKEN (a service account token)
+#   logs:       LOKI_URL (+ LOKI_USER, LOKI_TOKEN)
+otlp? = config_env() != :test and System.get_env("OTEL_EXPORTER_OTLP_ENDPOINT") not in [nil, ""]
+
+config :opentelemetry,
+  traces_exporter: if(otlp?, do: :otlp, else: :none),
+  resource: [
+    service: [name: System.get_env("OTEL_SERVICE_NAME", "traveling-poet")],
+    deployment: [environment: System.get_env("DEPLOY_ENV", to_string(config_env()))]
+  ]
+
+config :traveling_poet,
+  otel_tracing: otlp?,
+  metrics_token: if(config_env() == :test, do: nil, else: System.get_env("METRICS_TOKEN")),
+  grafana_prometheus_uid: System.get_env("GRAFANA_PROMETHEUS_UID", "grafanacloud-prom"),
+  loki: [
+    url: if(config_env() == :test, do: nil, else: System.get_env("LOKI_URL")),
+    user: System.get_env("LOKI_USER"),
+    token: System.get_env("LOKI_TOKEN"),
+    env: System.get_env("DEPLOY_ENV", to_string(config_env())),
+    app_log_level: String.to_atom(System.get_env("LOKI_APP_LOG_LEVEL", "warning"))
+  ]
+
+grafana_url = System.get_env("GRAFANA_URL")
+
+config :traveling_poet, TravelingPoet.PromEx,
+  disabled: config_env() == :test,
+  manual_metrics_start_delay: :no_delay,
+  drop_metrics_groups: [],
+  grafana:
+    if(config_env() != :test and grafana_url not in [nil, ""],
+      do: [
+        host: grafana_url,
+        auth_token: System.get_env("GRAFANA_TOKEN"),
+        upload_dashboards_on_start: true,
+        folder_name: "Traveling Poet",
+        annotate_app_lifecycle: true
+      ],
+      else: :disabled
+    ),
+  metrics_server: :disabled

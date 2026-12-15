@@ -544,6 +544,8 @@ defmodule TravelingPoet.AiC do
       |> Map.update(:subjects, [], &Enum.reject(&1, fn s -> is_nil(s) end))
 
     if Map.has_key?(event, :actor) do
+      # The same event, as Grafana sees it (metrics, Loki, the trace).
+      TravelingPoet.Observability.event(event)
       AliceInContext.emit(event)
     else
       :skipped

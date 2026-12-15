@@ -45,6 +45,10 @@ defmodule TravelingPoetWeb.Endpoint do
     plug Phoenix.Ecto.CheckRepoStatus, otp_app: :traveling_poet
   end
 
+  # Grafana's scrape (docs/observability/grafana.md); before the request
+  # logger and Plug.Telemetry, so a scrape is not traffic.
+  plug TravelingPoetWeb.Plugs.Metrics
+
   plug Phoenix.LiveDashboard.RequestLogger,
     param_key: "request_logger",
     cookie_key: "request_logger"
