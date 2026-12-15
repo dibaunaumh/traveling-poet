@@ -7,12 +7,21 @@ defmodule TravelingPoet.Application do
 
   @impl true
   def start(_type, _args) do
+    # Grafana: traces over OTLP and app logs to Loki (each idle unless
+    # configured; docs/observability/grafana.md)
+    TravelingPoet.Observability.setup()
+    log_to_loki()
+
     children = [
       TravelingPoetWeb.Telemetry,
+      TravelingPoet.Observability.Loki,
       TravelingPoet.Repo,
       {Ecto.Migrator,
        repos: Application.fetch_env!(:traveling_poet, :ecto_repos), skip: skip_migrations?()},
       {DNSCluster, query: Application.get_env(:traveling_poet, :dns_cluster_query) || :ignore},
+      # Prometheus metrics and the dashboards it uploads to Grafana; after the
+      # migrator, since its pollers read the database
+      TravelingPoet.PromEx,
       {Phoenix.PubSub, name: TravelingPoet.PubSub},
       {Registry, keys: :unique, name: TravelingPoet.GatewayRegistry},
       {DynamicSupervisor, name: TravelingPoet.GatewaySocketSupervisor, strategy: :one_for_one},
@@ -69,6 +78,13 @@ defmodule TravelingPoet.Application do
   def config_change(changed, _new, removed) do
     TravelingPoetWeb.Endpoint.config_change(changed, removed)
     :ok
+  end
+
+  defp log_to_loki do
+    if TravelingPoet.Observability.Loki.enabled?() do
+      level = Application.get_env(:traveling_poet, :loki, [])[:app_log_level] || :warning
+      TravelingPoet.Observability.LokiLogHandler.install(level)
+    end
   end
 
   defp skip_migrations?() do

@@ -14,7 +14,13 @@ defmodule TravelingPoet.MixProject do
       listeners: [Phoenix.CodeReloader],
       # No file:line comments in priv/gettext: they would churn with every
       # edit and trip precommit's gettext.extract --check-up-to-date
-      gettext: [write_reference_comments: false]
+      gettext: [write_reference_comments: false],
+      # The OTLP exporter must be up before the SDK starts exporting.
+      releases: [
+        traveling_poet: [
+          applications: [opentelemetry_exporter: :permanent, opentelemetry: :temporary]
+        ]
+      ]
     ]
   end
 
@@ -64,6 +70,15 @@ defmodule TravelingPoet.MixProject do
        depth: 1},
       {:telemetry_metrics, "~> 1.0"},
       {:telemetry_poller, "~> 1.0"},
+      # Grafana (docs/observability/grafana.md): Prometheus metrics and the
+      # dashboards PromEx uploads, traces over OTLP. All idle until configured.
+      {:prom_ex, "~> 1.12"},
+      {:opentelemetry, "~> 1.6"},
+      {:opentelemetry_api, "~> 1.4"},
+      {:opentelemetry_exporter, "~> 1.10"},
+      {:opentelemetry_phoenix, "~> 2.0"},
+      {:opentelemetry_bandit, "~> 0.3"},
+      {:opentelemetry_ecto, "~> 1.2"},
       {:gettext, "~> 1.0"},
       {:jason, "~> 1.2"},
       {:dns_cluster, "~> 0.2.0"},
