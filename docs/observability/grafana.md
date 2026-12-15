@@ -66,7 +66,9 @@ Nothing is sent until these are set; each part works without the others.
 
 1. **Create a Grafana Cloud stack** (the free tier is enough for this volume).
 2. **Traces.** In the stack's *OpenTelemetry* tile, generate a token. It gives
-   the OTLP endpoint and an `Authorization=Basic ...` header.
+   the OTLP endpoint and an `Authorization=Basic%20...` header. Write that
+   `%20` as a plain space: the Erlang exporter splits the variable on `,` and
+   `=` and does not percent-decode it, so a `%20` makes every export a 401.
 3. **Logs.** From the stack's *Loki* tile: the URL, the user (a number) and a
    token with `logs:write`.
 4. **Dashboards.** In Grafana, *Administration → Service accounts*: an account
@@ -76,7 +78,8 @@ Nothing is sent until these are set; each part works without the others.
    `https://poet.travel/metrics` every 60 s with *Bearer* auth and that token
    (paste the token without the `Bearer ` prefix). Its connection test first
    checks that the URL answers 401 without credentials, which it does.
-6. Set the secrets on the app (they restart it):
+6. Set the secrets on the app (they restart it). `fly secrets import` from a
+   file keeps them out of the shell history:
 
    ```sh
    fly secrets set -a traveling-poet-dev \
