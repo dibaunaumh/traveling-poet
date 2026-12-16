@@ -19,9 +19,11 @@ defmodule TravelingPoet.Application do
       {Ecto.Migrator,
        repos: Application.fetch_env!(:traveling_poet, :ecto_repos), skip: skip_migrations?()},
       {DNSCluster, query: Application.get_env(:traveling_poet, :dns_cluster_query) || :ignore},
-      # Prometheus metrics and the dashboards it uploads to Grafana; after the
+      # Prometheus metrics and Grafana deploy annotations; after the
       # migrator, since its pollers read the database
       TravelingPoet.PromEx,
+      # files those dashboards in their Grafana folder, once, then exits
+      TravelingPoet.Observability.GrafanaDashboards,
       {Phoenix.PubSub, name: TravelingPoet.PubSub},
       {Registry, keys: :unique, name: TravelingPoet.GatewayRegistry},
       {DynamicSupervisor, name: TravelingPoet.GatewaySocketSupervisor, strategy: :one_for_one},
