@@ -47,6 +47,14 @@ defmodule TravelingPoet.AiCUsersTest do
     assert attrs["notifications"] == ["telegram", "push"]
   end
 
+  test "a reader's language goes with their facts; unset, it is the app's default, English" do
+    he = user_fixture() |> Ecto.Changeset.change(locale: "he") |> Repo.update!()
+    unset = user_fixture() |> Ecto.Changeset.change(locale: "") |> Repo.update!()
+
+    assert facts(he)["locale"] == "he"
+    assert facts(unset)["locale"] == "en"
+  end
+
   test "what a reader paid is the packs they bought, less the ones the store refunded" do
     user = user_fixture()
     {:ok, _} = Credits.purchase(user, "p10", "stripe:cs_a")

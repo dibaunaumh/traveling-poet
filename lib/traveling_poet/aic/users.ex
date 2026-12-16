@@ -28,7 +28,8 @@ defmodule TravelingPoet.AiC.Users do
   @doc """
   Every user with their facts, as `{user, attrs}`. `attrs` keys are AiC's
   (`signed_in_at`, `onboarding_step`, `onboarded`, `notifications`,
-  `paid_cents`, `last_seen_at`) and `email_notify`; a fact that went away is
+  `paid_cents`, `last_seen_at`), `email_notify` and `locale` (the reader's
+  language, for the hill's slopes; "en", the schema's default, when unset); a fact that went away is
   sent empty, not left out, since AiC merges a snapshot into what it knew.
   """
   def all do
@@ -56,10 +57,14 @@ defmodule TravelingPoet.AiC.Users do
         Enum.filter([user.telegram_chat_id && "telegram", push? && "push"], & &1),
       "email_notify" => user.email_notify == true,
       "paid_cents" => paid_cents,
-      "last_seen_at" => iso(user.last_seen_at)
+      "last_seen_at" => iso(user.last_seen_at),
+      "locale" => locale(user.locale)
     }
     |> Map.reject(fn {_k, v} -> is_nil(v) end)
   end
+
+  defp locale(l) when is_binary(l) and l != "", do: l
+  defp locale(_), do: "en"
 
   @doc """
   Sends the snapshots that changed since `sent` (`%{user_id => digest}`, kept
