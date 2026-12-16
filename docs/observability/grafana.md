@@ -70,7 +70,10 @@ Nothing is sent until these are set; each part works without the others.
 3. **Logs.** From the stack's *Loki* tile: the URL, the user (a number) and a
    token with `logs:write`.
 4. **Dashboards.** In Grafana, *Administration → Service accounts*: an account
-   with the Editor role and a token for it.
+   with the Editor role and a token for it (`glsa_…`; an access-policy token,
+   `glc_…`, gets 401 "Invalid API key"). Grafana may take a few minutes to
+   apply a new role: a boot in that window gets 403 `folders:create`, and a
+   restart afterwards uploads.
 5. **Metrics.** Pick a long random `METRICS_TOKEN`. In Grafana,
    *Connections → Add new connection → Metrics Endpoint*: scrape
    `https://poet.travel/metrics` every 60 s with *Bearer* auth and that token
@@ -91,8 +94,10 @@ Nothing is sent until these are set; each part works without the others.
    also set `GRAFANA_PROMETHEUS_UID` to its UID, so the stock PromEx dashboards
    point at it.
 
-On the next boot PromEx uploads every dashboard into a **Traveling Poet**
-folder and marks each deploy as an annotation. The dashboards in Grafana are
+On the next boot the app uploads every dashboard into a **Traveling Poet**
+folder (`TravelingPoet.Observability.GrafanaDashboards`; PromEx's own uploader
+named the folder by a numeric id current Grafana ignores, so it filed them at
+the top level) and PromEx marks each deploy as an annotation. The dashboards in Grafana are
 the ones in `priv/grafana_dashboards/`: change them by editing
 `scripts/grafana_dashboards.py`, running
 `python3 scripts/grafana_dashboards.py priv/grafana_dashboards`, and deploying

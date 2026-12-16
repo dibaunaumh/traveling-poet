@@ -490,6 +490,15 @@ config :traveling_poet,
 
 grafana_url = System.get_env("GRAFANA_URL")
 
+# The dashboards themselves are uploaded by
+# TravelingPoet.Observability.GrafanaDashboards, which files them in the
+# folder by uid (PromEx's uploader names it by numeric id, which current
+# Grafana ignores); PromEx keeps the deploy annotations.
+config :traveling_poet, :grafana_dashboards,
+  host: if(config_env() == :test, do: nil, else: grafana_url),
+  token: System.get_env("GRAFANA_TOKEN"),
+  folder: "Traveling Poet"
+
 config :traveling_poet, TravelingPoet.PromEx,
   disabled: config_env() == :test,
   manual_metrics_start_delay: :no_delay,
@@ -499,7 +508,7 @@ config :traveling_poet, TravelingPoet.PromEx,
       do: [
         host: grafana_url,
         auth_token: System.get_env("GRAFANA_TOKEN"),
-        upload_dashboards_on_start: true,
+        upload_dashboards_on_start: false,
         folder_name: "Traveling Poet",
         annotate_app_lifecycle: true
       ],
