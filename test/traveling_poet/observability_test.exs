@@ -46,6 +46,9 @@ defmodule TravelingPoet.ObservabilityTest do
       id = "poet-#{poet.id}"
 
       AiC.daily_run(user.id, poet, {:ok, "done"})
+      # a published run also writes its usage row, which reaches the tap as a
+      # `metric` event with the same verb: it is not a second run
+      TravelingPoet.Usage.record(user.id, "daily_run", %{metadata: %{"attempt_id" => 1}})
       AiC.daily_run(user.id, poet, {:error, :boom})
       AiC.tool_event(user.id, %{"name" => "web_search", "phase" => "result"})
       AiC.tool_event(user.id, %{"name" => "web_search", "phase" => "error"})
