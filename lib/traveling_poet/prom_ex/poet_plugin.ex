@@ -43,7 +43,11 @@ defmodule TravelingPoet.PromEx.PoetPlugin do
       counter([:tpoet, :daily_runs, :total],
         event_name: @event,
         description: "Daily runs settled, per poet: published or failed.",
-        keep: &(&1.verb == "daily_run"),
+        # The run's outcome is an `activity` (published) or `error` (failed)
+        # event. Its usage row reaches the tap too, as a `metric` event with
+        # the same verb and no outcome: counting it made every published run
+        # also count as failed.
+        keep: &(&1.verb == "daily_run" and &1.type != "metric"),
         tags: [:poet, :status],
         tag_values: &clean/1
       ),
