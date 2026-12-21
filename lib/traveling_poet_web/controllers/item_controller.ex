@@ -2,7 +2,8 @@ defmodule TravelingPoetWeb.ItemController do
   @moduledoc """
   The public face of a Spaces item (kb-002 phase 3): `/items/:slug` as a
   page with its JSON-LD embedded, `/items/:slug/jsonld` as the document
-  alone, and `/items.geojson` as the mapped public items with filters. All
+  alone, and `/items.geojson` as the mapped public items with filters, whole
+  or only what changed since a time (`updated_since`, `after`, `limit`). All
   of it reads through `Spaces.Public`, so a private poet's finds never
   appear, and a slug that was merged away redirects to the item that
   absorbed it, for good.
@@ -53,14 +54,55 @@ defmodule TravelingPoetWeb.ItemController do
     end
   end
 
-  def geojson(conn, params) do
-    body = params |> Map.take(["kind", "topic", "country"]) |> Public.geojson() |> Jason.encode!()
+  @max_limit 5000
 
-    conn
-    |> put_resp_content_type("application/geo+json")
-    |> put_resp_header("cache-control", "public, max-age=300")
-    |> send_resp(200, body)
+  def geojson(conn, params) do
+    with {:ok, since} <- since(params["updated_since"]),
+         {:ok, limit} <- limit(params["limit"]) do
+      body =
+        params
+        |> Map.take(["kind", "topic", "country"])
+        |> Map.merge(%{
+          "updated_since" => since,
+          "after" => since && after_slug(params),
+          "limit" => limit
+        })
+        |> Public.geojson()
+        |> Jason.encode!()
+
+      conn
+      |> put_resp_content_type("application/geo+json")
+      |> put_resp_header("cache-control", "public, max-age=300")
+      |> send_resp(200, body)
+    else
+      {:error, message} -> conn |> put_status(400) |> json(%{error: message})
+    end
   end
+
+  defp since(nil), do: {:ok, nil}
+
+  defp since(text) when is_binary(text) do
+    case DateTime.from_iso8601(text) do
+      {:ok, at, _offset} -> {:ok, at}
+      _ -> {:error, "updated_since is a time with its zone, like 2026-01-31T00:00:00Z"}
+    end
+  end
+
+  defp since(_), do: {:error, "updated_since is a time with its zone, like 2026-01-31T00:00:00Z"}
+
+  defp limit(nil), do: {:ok, nil}
+
+  defp limit(text) when is_binary(text) do
+    case Integer.parse(text) do
+      {n, ""} when n in 1..@max_limit -> {:ok, n}
+      _ -> {:error, "limit is a number from 1 to #{@max_limit}"}
+    end
+  end
+
+  defp limit(_), do: {:error, "limit is a number from 1 to #{@max_limit}"}
+
+  defp after_slug(%{"after" => slug}) when is_binary(slug) and slug != "", do: slug
+  defp after_slug(_), do: nil
 
   defp base_url, do: TravelingPoetWeb.Endpoint.url()
 
