@@ -46,7 +46,8 @@ defmodule TravelingPoet.PromEx do
       {:traveling_poet, "/grafana_dashboards/fleet.json"},
       {:traveling_poet, "/grafana_dashboards/readers.json"},
       {:traveling_poet, "/grafana_dashboards/costs.json"},
-      {:traveling_poet, "/grafana_dashboards/feed.json"}
+      {:traveling_poet, "/grafana_dashboards/feed.json"},
+      {:traveling_poet, "/grafana_dashboards/fly.json"}
     ]
   end
 end

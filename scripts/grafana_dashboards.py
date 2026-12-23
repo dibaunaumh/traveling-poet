@@ -303,8 +303,283 @@ def feed():
                      time_from="now-24h", extra_vars=[tvar, vvar, pvar])
 
 
+
+# ----------------------------------------------------------------- fly ----
+# Fly.io's own metrics for the app's machines, proxy and volumes (from the
+# per-org Prometheus at api.fly.io/prometheus/<org>, added in Grafana as a
+# data source named "Fly <org>"), with the app's database metrics and log
+# beside them. The Fly data source is picked by name, so another org's is
+# one more "Fly ..." data source away.
+FLY = {"type": "prometheus", "uid": "${fly}"}
+APPM = {"type": "prometheus", "uid": "${metrics}"}
+F = 'app=~"$app", instance=~"$instance"'
+RI = "$__rate_interval"
+
+
+def fly():
+    _id[0] = 0
+    panels = []
+
+    def row(title, y):
+        panels.append({"type": "row", "title": title, "id": nid(), "collapsed": False,
+                       "gridPos": grid(0, y, 24, 1), "panels": []})
+
+    def tgt(expr, legend="", ds=FLY, ref="A", instant=False, table=False):
+        t = {"refId": ref, "datasource": ds, "expr": expr, "legendFormat": legend or "__auto"}
+        if instant:
+            t["instant"] = True
+            t["range"] = False
+        if table:
+            t["format"] = "table"
+        return t
+
+    def stat(title, expr, unit, x, y, w=3, h=4, desc="", thresholds=None, decimals=None, ds=FLY):
+        p = {"type": "stat", "title": title, "id": nid(), "datasource": ds, "description": desc,
+             "gridPos": grid(x, y, w, h), "targets": [tgt(expr, ds=ds)],
+             "options": {"reduceOptions": {"calcs": ["lastNotNull"], "values": False},
+                         "colorMode": "value", "graphMode": "area", "textMode": "auto"},
+             "fieldConfig": {"defaults": {"unit": unit,
+                                          "thresholds": {"mode": "absolute",
+                                                         "steps": thresholds or [{"color": "green", "value": None}]}},
+                             "overrides": []}}
+        if decimals is not None:
+            p["fieldConfig"]["defaults"]["decimals"] = decimals
+        panels.append(p)
+
+    def ts(title, targets, unit, x, y, w=12, h=8, desc="", stack=False, overrides=None, minv=None, ds=FLY):
+        d = {"unit": unit, "custom": {"fillOpacity": 25 if stack else 8, "lineWidth": 1,
+                                      "stacking": {"mode": "normal" if stack else "none"},
+                                      "showPoints": "never"}}
+        if minv is not None:
+            d["min"] = minv
+        panels.append({"type": "timeseries", "title": title, "id": nid(), "datasource": ds,
+                       "description": desc, "gridPos": grid(x, y, w, h), "targets": targets,
+                       "options": {"legend": {"displayMode": "list", "placement": "bottom"},
+                                   "tooltip": {"mode": "multi", "sort": "desc"}},
+                       "fieldConfig": {"defaults": d, "overrides": overrides or []}})
+
+    def right_axis(name, unit):
+        return {"matcher": {"id": "byName", "options": name},
+                "properties": [{"id": "custom.axisPlacement", "value": "right"},
+                               {"id": "unit", "value": unit},
+                               {"id": "custom.fillOpacity", "value": 0}]}
+
+    def line_only(name):
+        return {"matcher": {"id": "byName", "options": name},
+                "properties": [{"id": "custom.fillOpacity", "value": 0},
+                               {"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [6, 4]}},
+                               {"id": "custom.stacking", "value": {"mode": "none"}},
+                               {"id": "color", "value": {"mode": "fixed", "fixedColor": "text"}}]}
+
+    def named(e):
+        return f'label_replace({e}, "mount", "machine disk", "mount", "/.fly-upper-layer")'
+
+    CPU_BUSY = f'sum(rate(fly_instance_cpu{{{F}, mode!~"idle|guest|guest_nice"}}[{RI}]))'
+    NCPU = f'count(fly_instance_cpu{{{F}, mode="idle"}})'
+    VOL = 'mount!="/.fly-upper-layer"'
+
+    def named(e):
+        return f'label_replace({e}, "mount", "machine disk", "mount", "/.fly-upper-layer")'
+
+    # ---------------- Servers ----------------
+    y = 0
+    row("Servers", y); y += 1
+    stat("Machines running", f"sum(fly_instance_up{{{F}}})", "none", 0, y,
+         thresholds=[{"color": "red", "value": None}, {"color": "green", "value": 1}])
+    stat("CPUs", f"count(count by (instance, cpu_id) (fly_instance_cpu{{{F}}}))", "none", 3, y,
+         desc="Virtual CPUs across the selected machines.")
+    stat("CPU baseline", f"max(fly_instance_cpu_baseline{{{F}}}) * 100", "percent", 6, y,
+         desc="A shared CPU may run at this share of a core indefinitely; above it, the machine spends burst credits and is throttled when they run out.")
+    stat("Memory", f"sum(fly_instance_memory_mem_total{{{F}}})", "bytes", 9, y)
+    stat("CPU busy", f"{CPU_BUSY} / {NCPU}", "percent", 12, y,
+         desc="Share of all cores busy (user, system, steal, iowait...) over the last few minutes.",
+         thresholds=[{"color": "green", "value": None}, {"color": "orange", "value": 50}, {"color": "red", "value": 85}],
+         decimals=1)
+    stat("Burst credits left", f"min(fly_instance_cpu_balance{{{F}}}) / 100", "s", 15, y,
+         desc="Seconds of a full core the machine may still burst above its baseline. At 0 it is throttled to the baseline.",
+         thresholds=[{"color": "red", "value": None}, {"color": "orange", "value": 60}, {"color": "green", "value": 300}])
+    stat("Memory used", f"100 * (1 - sum(fly_instance_memory_mem_available{{{F}}}) / sum(fly_instance_memory_mem_total{{{F}}}))",
+         "percent", 18, y,
+         thresholds=[{"color": "green", "value": None}, {"color": "orange", "value": 75}, {"color": "red", "value": 90}],
+         decimals=1)
+    stat("Uptime", f"min(fly_instance_uptime_seconds{{{F}}})", "s", 21, y,
+         desc="Time since the most recent machine (re)start: a deploy or a crash resets it.")
+    y += 4
+
+    ts("CPU by mode (% of all cores)",
+       [tgt(f'sum by (mode) (rate(fly_instance_cpu{{{F}, mode!~"idle|guest|guest_nice"}}[{RI}])) / scalar({NCPU})', "{{mode}}"),
+        tgt(f"max(fly_instance_cpu_baseline{{{F}}}) * 100", "baseline", ref="B")],
+       "percent", 0, y, stack=True, minv=0, overrides=[line_only("baseline")],
+       desc="steal = time the host gave to other machines; iowait = waiting on disk.")
+    ts("Burst credits and throttling",
+       [tgt(f"fly_instance_cpu_balance{{{F}}} / 100", "credits left {{instance}}"),
+        tgt(f"rate(fly_instance_cpu_throttle{{{F}}}[{RI}])", "throttled {{instance}}", ref="B")],
+       "s", 12, y, minv=0, overrides=[right_axis("throttled {{instance}}", "short")],
+       desc="Credits fall while the CPU runs above its baseline. Throttling starts when they reach zero.")
+    y += 8
+    ts("Load average",
+       [tgt(f"max by (minutes) (fly_instance_load_average{{{F}}})", "{{minutes}} min")],
+       "short", 0, y, minv=0, desc="Runnable tasks; above the CPU count, work is queuing.")
+    ts("Memory",
+       [tgt(f"sum(fly_instance_memory_mem_total{{{F}}} - fly_instance_memory_mem_available{{{F}}})", "used"),
+        tgt(f"sum(fly_instance_memory_cached{{{F}}} + fly_instance_memory_buffers{{{F}}})", "cache and buffers", ref="B"),
+        tgt(f"sum(fly_instance_memory_mem_free{{{F}}})", "free", ref="C"),
+        tgt(f"sum(fly_instance_memory_mem_total{{{F}}})", "total", ref="D")],
+       "bytes", 12, y, minv=0, overrides=[line_only("total")])
+    y += 8
+    ts("Swap and memory pressure",
+       [tgt(f"sum(fly_instance_memory_swap_total{{{F}}} - fly_instance_memory_swap_free{{{F}}})", "swap used"),
+        tgt(f'max(fly_instance_memory_pressure_some{{{F}, pressure_duration="avg60"}})', "stalled on memory (some)", ref="B"),
+        tgt(f'max(fly_instance_memory_pressure_full{{{F}, pressure_duration="avg60"}})', "stalled on memory (full)", ref="C")],
+       "bytes", 0, y, minv=0,
+       overrides=[right_axis("stalled on memory (some)", "percent"), right_axis("stalled on memory (full)", "percent")],
+       desc="Memory pressure is the share of time tasks waited for memory (last minute). Machines with no swap configured show 0 swap.")
+    ts("Network",
+       [tgt(f'sum(rate(fly_instance_net_recv_bytes{{{F}, device="eth0"}}[{RI}]))', "in"),
+        tgt(f'-sum(rate(fly_instance_net_sent_bytes{{{F}, device="eth0"}}[{RI}]))', "out", ref="B")],
+       "Bps", 12, y, desc="Out is drawn below the axis.")
+    y += 8
+    ts("Disk I/O",
+       [tgt(f"sum by (device) (rate(fly_instance_disk_reads_completed{{{F}}}[{RI}]))", "reads {{device}}"),
+        tgt(f"-sum by (device) (rate(fly_instance_disk_writes_completed{{{F}}}[{RI}]))", "writes {{device}}", ref="B")],
+       "iops", 0, y, desc="Operations per second by disk; writes below the axis. The volume is one of the vd* devices.")
+    ts("Open files",
+       [tgt(f"sum(fly_instance_filefd_allocated{{{F}}})", "open"),
+        tgt(f"sum(fly_instance_filefd_maximum{{{F}}})", "limit", ref="B")],
+       "short", 12, y, minv=0, overrides=[line_only("limit")])
+    y += 8
+
+    # ---------------- Traffic & errors ----------------
+    row("Traffic and errors", y); y += 1
+    ts("Requests by status (Fly proxy)",
+       [tgt(f'sum by (status) (rate(fly_edge_http_responses_count{{app=~"$app"}}[{RI}]))', "{{status}}")],
+       "reqps", 0, y, stack=True, minv=0, desc="Everything Fly's proxy answered for the app, by HTTP status.",
+       overrides=[{"matcher": {"id": "byRegexp", "options": f"^{c}..$"},
+                   "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": col}}]}
+                  for c, col in [("1", "#B877D9"), ("2", "#73BF69"), ("3", "#5794F2"), ("4", "#FF9830"), ("5", "#F2495C")]])
+    ts("Response time (Fly proxy)",
+       [tgt(f'histogram_quantile(0.5, sum by (le) (rate(fly_edge_http_response_time_seconds_bucket{{app=~"$app"}}[{RI}])))', "p50"),
+        tgt(f'histogram_quantile(0.95, sum by (le) (rate(fly_edge_http_response_time_seconds_bucket{{app=~"$app"}}[{RI}])))', "p95", ref="B"),
+        tgt(f'histogram_quantile(0.99, sum by (le) (rate(fly_edge_http_response_time_seconds_bucket{{app=~"$app"}}[{RI}])))', "p99", ref="C")],
+       "s", 12, y, minv=0)
+    y += 8
+    ts("Data through the proxy",
+       [tgt(f'sum(rate(fly_edge_data_in{{app=~"$app"}}[{RI}])) or vector(0)', "in"),
+        tgt(f'-sum(rate(fly_edge_data_out{{app=~"$app"}}[{RI}])) or vector(0)', "out", ref="B")],
+       "Bps", 0, y, w=8, desc="Out is drawn below the axis.")
+    ts("Concurrent requests",
+       [tgt(f'sum(max_over_time(fly_app_concurrency{{app=~"$app"}}[{RI}])) or vector(0)', "in flight")],
+       "short", 8, y, w=8, minv=0, desc="Requests the app was handling at once (peak per interval), against the soft and hard limits in fly.toml.")
+    p_overr = [{"matcher": {"id": "byName", "options": n},
+                "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": c}}]}
+               for n, c in [("proxy errors", "red"), ("TLS handshake errors", "orange"), ("hard limit reached", "purple"), ("soft limit reached", "yellow")]]
+    ts("Proxy errors and connection limits",
+       [tgt(f'sum(increase(fly_edge_error_count{{app=~"$app"}}[{RI}])) or vector(0)', "proxy errors"),
+        tgt(f'sum(increase(fly_edge_tls_handshake_errors{{app=~"$app"}}[{RI}])) or vector(0)', "TLS handshake errors", ref="B"),
+        tgt(f'sum(increase(fly_app_hard_limit_reached_count{{app=~"$app"}}[{RI}])) or vector(0)', "hard limit reached", ref="C"),
+        tgt(f'sum(increase(fly_app_soft_limit_reached_count{{app=~"$app"}}[{RI}])) or vector(0)', "soft limit reached", ref="D")],
+       "short", 16, y, w=8, minv=0, overrides=p_overr,
+       desc="Counts per interval. Proxy errors include the app refusing connections (for example while it restarts); hard limit reached means requests were queued or refused.")
+    panels[-1]["fieldConfig"]["defaults"]["custom"]["axisSoftMax"] = 1
+    y += 8
+    ts("App log: errors and warnings per minute",
+       [tgt('sum by (level) (count_over_time({service_name="traveling-poet", stream="app"} [1m]))', "{{level}}", ds=LOKI)],
+       "short", 0, y, stack=True, minv=0, ds=LOKI,
+       desc="Traveling Poet's own log lines at warning and above, from Loki.")
+    panels.append({"type": "logs", "title": "App log: latest errors and warnings", "id": nid(), "datasource": LOKI,
+                   "gridPos": {"h": 8, "w": 12, "x": 12, "y": y},
+                   "targets": [{"refId": "A", "datasource": LOKI,
+                                "expr": '{service_name="traveling-poet", stream="app"} | json | line_format "{{.module}}  {{.msg}}"'}],
+                   "options": {"showTime": True, "wrapLogMessage": True, "sortOrder": "Descending",
+                               "enableLogDetails": True}})
+    y += 8
+
+    # ---------------- Volumes ----------------
+    row("Volumes and disks", y); y += 1
+    panels.append({"type": "bargauge", "title": "How full", "id": nid(), "datasource": FLY,
+                   "description": "machine disk is the machine's own root disk (wiped on redeploy); the other mounts are volumes, which persist.",
+                   "gridPos": {"h": 7, "w": 8, "x": 0, "y": y},
+                   "targets": [tgt(named(f"100 * (1 - fly_instance_filesystem_blocks_avail{{{F}}} / fly_instance_filesystem_blocks{{{F}}})"),
+                                   "{{mount}}", instant=True)],
+                   "options": {"orientation": "horizontal", "displayMode": "gradient", "showUnfilled": True,
+                               "reduceOptions": {"calcs": ["lastNotNull"], "values": False}},
+                   "fieldConfig": {"defaults": {"unit": "percent", "min": 0, "max": 100,
+                                                "thresholds": {"mode": "absolute", "steps": [
+                                                    {"color": "green", "value": None}, {"color": "orange", "value": 70},
+                                                    {"color": "red", "value": 85}]}}, "overrides": []}})
+    panels.append({"type": "table", "title": "Size and use", "id": nid(), "datasource": FLY,
+                   "gridPos": {"h": 7, "w": 16, "x": 8, "y": y},
+                   "targets": [
+                       tgt(named(f"fly_instance_filesystem_blocks{{{F}}} * fly_instance_filesystem_block_size{{{F}}}"), ref="A", instant=True, table=True),
+                       tgt(named(f"(fly_instance_filesystem_blocks{{{F}}} - fly_instance_filesystem_blocks_free{{{F}}}) * fly_instance_filesystem_block_size{{{F}}}"), ref="B", instant=True, table=True),
+                       tgt(named(f"fly_instance_filesystem_blocks_avail{{{F}}} * fly_instance_filesystem_block_size{{{F}}}"), ref="C", instant=True, table=True)],
+                   "transformations": [
+                       {"id": "merge", "options": {}},
+                       {"id": "organize", "options": {
+                           "excludeByName": {"Time": True, "host": True, "region": True, "__name__": True},
+                           "renameByName": {"Value #A": "size", "Value #B": "used", "Value #C": "available",
+                                            "mount": "mount", "instance": "machine", "app": "app"},
+                           "indexByName": {"app": 0, "instance": 1, "mount": 2, "Value #A": 3, "Value #B": 4, "Value #C": 5}}}],
+                   "fieldConfig": {"defaults": {"unit": "bytes"}, "overrides": []}})
+    y += 7
+    ts("Space used over time",
+       [tgt(named(f"(fly_instance_filesystem_blocks{{{F}}} - fly_instance_filesystem_blocks_free{{{F}}}) * fly_instance_filesystem_block_size{{{F}}}"), "{{mount}}")],
+       "bytes", 0, y, w=24, h=7, minv=0)
+    y += 7
+
+    # ---------------- Database ----------------
+    row("Database (SQLite on the volume)", y); y += 1
+    Q = "traveling_poet_prom_ex_ecto_repo_query"
+    ts("Queries per second, by table",
+       [tgt(f"sum by (source) (rate({Q}_total_time_milliseconds_count[{RI}]))", "{{source}}", ds=APPM)],
+       "qps", 0, y, stack=True, minv=0, ds=APPM,
+       desc="Every query the app made (SQLite has no separate transaction counter here). From the app's own metrics.")
+    ts("Query time",
+       [tgt(f"sum(rate({Q}_total_time_milliseconds_sum[{RI}])) / sum(rate({Q}_total_time_milliseconds_count[{RI}]))", "mean", ds=APPM),
+        tgt(f'100 * (1 - sum(rate({Q}_total_time_milliseconds_bucket{{le="50.0"}}[{RI}])) / sum(rate({Q}_total_time_milliseconds_count[{RI}])))', "slower than 50 ms", ds=APPM, ref="B"),
+        tgt(f'100 * (1 - sum(rate({Q}_total_time_milliseconds_bucket{{le="250.0"}}[{RI}])) / sum(rate({Q}_total_time_milliseconds_count[{RI}])))', "slower than 250 ms", ds=APPM, ref="C")],
+       "ms", 12, y, minv=0, ds=APPM,
+       overrides=[right_axis("slower than 50 ms", "percent"), right_axis("slower than 250 ms", "percent")],
+       desc="Mean time per query, and the share of queries over 50 ms and 250 ms (right axis). The app's histogram buckets are 10/50/250/2500 ms, too coarse for honest percentiles.")
+    y += 8
+    ts("Waiting for a connection",
+       [tgt(f"sum(rate({Q}_queue_time_milliseconds_sum[{RI}])) / sum(rate({Q}_queue_time_milliseconds_count[{RI}]))", "mean wait", ds=APPM),
+        tgt(f'100 * (1 - sum(rate({Q}_queue_time_milliseconds_bucket{{le="10.0"}}[{RI}])) / sum(rate({Q}_queue_time_milliseconds_count[{RI}])))', "waited over 10 ms", ds=APPM, ref="B")],
+       "ms", 0, y, minv=0, ds=APPM, overrides=[right_axis("waited over 10 ms", "percent")],
+       desc="Time a query waited for one of the pool's 5 connections, and the share that waited over 10 ms (right axis). Rising wait means the pool, or SQLite's single writer, is the bottleneck.")
+    ts("Database errors in the app log",
+       [tgt('sum by (level) (count_over_time({service_name="traveling-poet", stream="app"} |~ "(?i)sqlite|exqlite|database is locked|DBConnection|Ecto" [5m]))', "{{level}}", ds=LOKI)],
+       "short", 12, y, minv=0, ds=LOKI, stack=True,
+       desc="App log lines that mention the database (locked database, connection or Ecto errors), per 5 minutes.")
+    y += 8
+
+    fly_vars = [
+        {"name": "fly", "label": "Fly org", "type": "datasource", "query": "prometheus", "regex": "/^Fly /",
+         "current": {}, "hide": 0},
+        {"name": "metrics", "label": "App metrics", "type": "datasource", "query": "prometheus",
+         "regex": "/^grafanacloud-.*-prom$/", "hide": 2, "current": {}},
+        {"name": "loki", "label": "Logs", "type": "datasource", "query": "loki",
+         "regex": "/^grafanacloud-.*-logs$/", "hide": 2, "current": {}},
+        {"name": "app", "label": "App", "type": "query", "datasource": FLY,
+         "query": {"query": "label_values(fly_instance_up, app)", "refId": "app"},
+         "definition": "label_values(fly_instance_up, app)", "refresh": 2, "includeAll": True, "multi": True,
+         "current": {"text": "All", "value": "$__all"}, "allValue": ".*", "sort": 1},
+        {"name": "instance", "label": "Machine", "type": "query", "datasource": FLY,
+         "query": {"query": 'label_values(fly_instance_up{app=~"$app"}, instance)', "refId": "instance"},
+         "definition": 'label_values(fly_instance_up{app=~"$app"}, instance)', "refresh": 2, "includeAll": True,
+         "multi": True, "current": {"text": "All", "value": "$__all"}, "allValue": ".*", "sort": 1},
+    ]
+    d = dashboard("tpoet-fly", "Traveling Poet · Fly resources",
+                  "The app's Fly machines, proxy, volumes and SQLite database, as Fly measures them.",
+                  panels, time_from="now-24h")
+    d["templating"]["list"] = fly_vars
+    d["links"].append({"title": "Fly's own dashboard", "type": "link",
+                       "url": "https://fly.io/apps/traveling-poet-dev/monitoring", "targetBlank": True})
+    return d
+
+
 os.makedirs(OUT, exist_ok=True)
-for name, fn in [("fleet", fleet), ("readers", readers), ("costs", costs), ("feed", feed)]:
+for name, fn in [("fleet", fleet), ("readers", readers), ("costs", costs), ("feed", feed), ("fly", fly)]:
     with open(os.path.join(OUT, f"{name}.json"), "w") as f:
         json.dump(fn(), f, indent=2)
         f.write("\n")

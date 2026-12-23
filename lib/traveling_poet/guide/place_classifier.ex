@@ -27,7 +27,7 @@ defmodule TravelingPoet.Guide.PlaceClassifier do
 
   @doc "The model: EXTRACTION_MODEL, the cheap one the places backfill already uses."
   def model,
-    do: Application.get_env(:traveling_poet, :extraction_model, "google/gemini-2.5-flash")
+    do: Application.get_env(:traveling_poet, :extraction_model, "google/gemini-3.5-flash-lite")
 
   @doc """
   Classifies a batch. Each place is a map with `:id`, `:name`, `:category`

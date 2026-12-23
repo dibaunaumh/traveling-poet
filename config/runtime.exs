@@ -99,11 +99,13 @@ config :traveling_poet,
   # The places backfill (Guide.Extractor) and the topic classifier
   # (Guide.PlaceClassifier). Pinned in test for the same reason the model
   # slugs above are: .env loads in every env, so whatever the fleet happens
-  # to run today must not decide what the tests assert.
+  # to run today must not decide what the tests assert. The default was
+  # google/gemini-2.5-flash until OpenRouter retired it (404, 2026-12):
+  # 3.5-flash-lite is the same price per token.
   extraction_model:
     if(config_env() == :test,
       do: "test/extraction-model",
-      else: System.get_env("EXTRACTION_MODEL", "google/gemini-2.5-flash")
+      else: System.get_env("EXTRACTION_MODEL", "google/gemini-3.5-flash-lite")
     ),
   # Sort new places into the topic tree as poets send them (Guide.TopicTagging).
   # On wherever there is an OpenRouter key; off in test, where tests call the

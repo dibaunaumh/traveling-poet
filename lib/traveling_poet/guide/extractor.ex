@@ -34,7 +34,7 @@ defmodule TravelingPoet.Guide.Extractor do
     do: Application.get_env(:traveling_poet, :openrouter_api_key) not in [nil, ""]
 
   def model,
-    do: Application.get_env(:traveling_poet, :extraction_model, "google/gemini-2.5-flash")
+    do: Application.get_env(:traveling_poet, :extraction_model, "google/gemini-3.5-flash-lite")
 
   @doc """
   Returns `{:ok, [place_attrs]}` or `{:error, reason}`.
