@@ -166,9 +166,25 @@ defmodule TravelingPoet.Spaces.Public do
   created. Filters: `kind`, `topic` (a path prefix on the subject tree),
   `country` (ISO code). Cities, regions and countries are left out: a
   feed of places, not of the map's own grid.
+
+  Each feature says when it last changed (`updated`, UTC): the later of
+  the item's own change and the newest public published row pointing at
+  it, so a new public find of an old place counts as a change.
+
+  A reader that keeps its own copy asks for what changed and no more:
+  `"updated_since"` (a `DateTime`) keeps the items changed at or after
+  it, and `"limit"` the first so many of them. With either, the answer
+  is ordered oldest change first, ties by slug, so the last feature of
+  one answer is where the next one starts. `"after"` (a slug) goes with
+  `"updated_since"` and skips the items changed in that same second up
+  to and including that slug: without it, more items changed in one
+  second than `limit` allows would be read for ever.
+
+  A delta never says an item is gone: one that stopped being public
+  simply does not appear.
   """
   def geojson(filters \\ %{}) do
-    found_by = public_poets_per_item()
+    seen = public_rows_per_item()
 
     features =
       Item
@@ -180,12 +196,39 @@ defmodule TravelingPoet.Spaces.Public do
       |> public_only()
       |> order_by([i], asc: i.id)
       |> Repo.all()
-      |> Enum.map(&feature(&1, Map.get(found_by, &1.id, 0)))
+      |> Enum.map(fn i ->
+        {found_by, latest} = Map.get(seen, i.id, {0, nil})
+        {i, found_by, updated(i, latest)}
+      end)
+      |> changed(filters["updated_since"], filters["after"], filters["limit"])
+      |> Enum.map(fn {i, found_by, updated} -> feature(i, found_by, updated) end)
 
     %{"type" => "FeatureCollection", "features" => features}
   end
 
-  defp feature(%Item{} = i, found_by) do
+  defp updated(%Item{updated_at: at}, nil), do: at
+  defp updated(%Item{updated_at: at}, latest), do: Enum.max([at, latest], NaiveDateTime)
+
+  defp changed(rows, nil, _after, nil), do: rows
+
+  defp changed(rows, since, after_slug, limit) do
+    rows
+    |> Enum.filter(fn {i, _found_by, updated} -> since?(updated, i.slug, since, after_slug) end)
+    |> Enum.sort_by(fn {i, _found_by, updated} -> {NaiveDateTime.to_erl(updated), i.slug} end)
+    |> then(&if(limit, do: Enum.take(&1, limit), else: &1))
+  end
+
+  defp since?(_updated, _slug, nil, _after), do: true
+
+  defp since?(updated, slug, %DateTime{} = since, after_slug) do
+    case NaiveDateTime.compare(updated, DateTime.to_naive(since)) do
+      :gt -> true
+      :eq -> is_nil(after_slug) or slug > after_slug
+      :lt -> false
+    end
+  end
+
+  defp feature(%Item{} = i, found_by, updated) do
     %{
       "type" => "Feature",
       "id" => i.slug,
@@ -203,7 +246,8 @@ defmodule TravelingPoet.Spaces.Public do
           "starts" => i.time_start && Date.to_iso8601(i.time_start),
           "ends" => i.time_end && Date.to_iso8601(i.time_end),
           "era" => i.era,
-          "found_by" => found_by
+          "found_by" => found_by,
+          "updated" => NaiveDateTime.to_iso8601(updated) <> "Z"
         }
         |> Enum.reject(fn {_k, v} -> is_nil(v) end)
         |> Map.new()
@@ -229,8 +273,10 @@ defmodule TravelingPoet.Spaces.Public do
   defp filter_country(query, code) when code in [nil, ""], do: query
   defp filter_country(query, code), do: where(query, [i], i.country_code == ^String.upcase(code))
 
-  # How many public poets published a row of each item, one query per table.
-  defp public_poets_per_item do
+  # For each item: how many public poets published a row of it, and when the
+  # newest of those rows, or the entry it sits in, last changed (publishing
+  # an entry changes the entry, not its rows). One query per table.
+  defp public_rows_per_item do
     [Place, Find, StayArea]
     |> Enum.flat_map(fn schema ->
       schema
@@ -238,12 +284,14 @@ defmodule TravelingPoet.Spaces.Public do
       |> join(:inner, [r, _e], po in Poet, on: po.id == r.poet_id)
       |> where([r, e, po], not is_nil(r.item_id) and e.status == "published")
       |> where([_r, _e, po], po.is_public and po.status == "active")
-      |> select([r], {r.item_id, r.poet_id})
-      |> distinct(true)
+      |> select([r, e], {r.item_id, r.poet_id, r.updated_at, e.updated_at})
       |> Repo.all()
     end)
-    |> Enum.uniq()
     |> Enum.group_by(&elem(&1, 0))
-    |> Map.new(fn {item_id, pairs} -> {item_id, length(pairs)} end)
+    |> Map.new(fn {item_id, rows} ->
+      poets = rows |> Enum.map(&elem(&1, 1)) |> Enum.uniq() |> length()
+      latest = rows |> Enum.flat_map(fn {_, _, r, e} -> [r, e] end) |> Enum.max(NaiveDateTime)
+      {item_id, {poets, latest}}
+    end)
   end
 end

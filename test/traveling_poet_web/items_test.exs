@@ -222,6 +222,70 @@ defmodule TravelingPoetWeb.ItemsTest do
              )
   end
 
+  test "the GeoJSON feed says when each item changed, and gives only what changed since", %{
+    conn: conn,
+    okutan: okutan
+  } do
+    conn = put_req_header(conn, "accept", "*/*")
+    feed = fn query -> conn |> get("/items.geojson" <> query) |> json_response(200) end
+    names = fn body -> Enum.map(body["features"], & &1["properties"]["name"]) end
+
+    stamp = fn name, at ->
+      Item |> Repo.get_by!(name: name) |> Ecto.Changeset.change(updated_at: at) |> Repo.update!()
+    end
+
+    # the rows and the entry they sit in changed long before the items did
+    old = ~N[2026-01-01 00:00:00]
+    Repo.update_all(Place, set: [updated_at: old])
+    Repo.update_all(TravelingPoet.Journal.Entry, set: [updated_at: old])
+    stamp.("Okutan", ~N[2026-10-01 10:00:00])
+    stamp.("Yudofu", ~N[2026-10-02 10:00:00])
+    stamp.("Gion Matsuri", ~N[2026-10-02 10:00:00])
+
+    all = feed.("")
+
+    assert Enum.find(all["features"], &(&1["id"] == Spaces.get_item(okutan.item_id).slug))[
+             "properties"
+           ]["updated"] == "2026-10-01T10:00:00Z"
+
+    # oldest change first, ties by slug; at or after the time asked for
+    assert names.(feed.("?limit=2")) == ["Okutan", "Gion Matsuri"]
+    assert names.(feed.("?updated_since=2026-10-02T10:00:00Z")) == ["Gion Matsuri", "Yudofu"]
+
+    assert names.(feed.("?updated_since=2026-10-02T12:00:00%2B02:00")) == [
+             "Gion Matsuri",
+             "Yudofu"
+           ]
+
+    assert names.(feed.("?updated_since=2026-10-02T10:00:01Z")) == []
+
+    # the last feature of one answer is where the next one starts
+    slug = Repo.get_by!(Item, name: "Gion Matsuri").slug
+
+    assert names.(feed.("?updated_since=2026-10-02T10:00:00Z&after=#{slug}&limit=5")) == [
+             "Yudofu"
+           ]
+
+    # `after` only skips within the second asked for
+    assert names.(feed.("?updated_since=2026-10-01T10:00:00Z&after=okutan")) == [
+             "Gion Matsuri",
+             "Yudofu"
+           ]
+
+    # a public row that changed later than its item counts as the item changing
+    Place
+    |> Repo.get!(okutan.id)
+    |> Ecto.Changeset.change(updated_at: ~N[2026-11-05 08:00:00])
+    |> Repo.update!()
+
+    assert names.(feed.("?updated_since=2026-11-01T00:00:00Z")) == ["Okutan"]
+
+    assert conn |> get("/items.geojson?updated_since=yesterday") |> json_response(400)
+    assert conn |> get("/items.geojson?updated_since=2026-10-02T10:00:00") |> json_response(400)
+    assert conn |> get("/items.geojson?limit=0") |> json_response(400)
+    assert conn |> get("/items.geojson?limit=lots") |> json_response(400)
+  end
+
   test "Discover's place overview links to the item page", %{okutan: okutan} do
     assert Discover.place(okutan.id).item_slug == Spaces.get_item(okutan.item_id).slug
   end
