@@ -171,11 +171,30 @@ defmodule TravelingPoet.PlaceTopicsTest do
       assert Repo.get!(Place, club.id).topics_classified_at == nil
     end
 
-    test "a failed call writes nothing", %{entry: entry, tex: tex} do
+    test "a failed call writes nothing, and is told as an error on the poet's branch", %{
+      entry: entry,
+      tex: tex
+    } do
+      test = self()
+      ref = make_ref()
+
+      :telemetry.attach(
+        ref,
+        TravelingPoet.Observability.telemetry_event(),
+        fn _, _, meta, _ -> send(test, {:aic_event, meta}) end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach(ref) end)
       Req.Test.stub(TravelingPoet.PlaceClassifier, &Plug.Conn.send_resp(&1, 500, "down"))
 
       assert TopicTagging.tag_entry(entry.id, api_key: "k") == 0
       assert Repo.get!(Place, tex.id).topics_classified_at == nil
+
+      # the poet's tool call had succeeded; without this event the forest
+      # showed nothing while tagging failed for three weeks (2026-12)
+      poet = "poet-#{entry.poet_id}"
+      assert_received {:aic_event, %{type: "error", verb: "tag_places", poet: ^poet}}
     end
 
     test "a poet re-sending the entry's places keeps their topics", %{entry: entry, tex: tex} do

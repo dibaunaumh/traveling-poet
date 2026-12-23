@@ -455,6 +455,34 @@ defmodule TravelingPoet.AiC do
     end
   end
 
+  @doc """
+  The Guide's background tagging could not tag a batch: `what` is "places",
+  "finds", "paragraphs" or "topics", `count` how many were left untagged.
+  The tool call that saved them had already succeeded, so without this the
+  failure was only a log line: in 2026-12 tagging failed for three weeks
+  (a retired model) while the forest stayed healthy. On the poet's branch
+  when there is a poet; `reason` goes out only as a short label.
+  """
+  def guide_failed(poet_id, what, count, reason) do
+    emit(%{
+      type: "error",
+      verb: "tag_#{what}",
+      actor: if(poet_id, do: poet_party(%{id: poet_id}), else: service_party("guide")),
+      recipient: service_party("guide"),
+      subjects: [
+        %{
+          kind: "model",
+          id: to_string(TravelingPoet.Guide.PlaceClassifier.model()),
+          source: "openrouter"
+        }
+      ],
+      hints: %{space: "organization", address: "Operate/inner/Services/guide/tag_#{what}"},
+      body: "#{count} #{what} not tagged: #{reason_text(reason)}",
+      privacy: "internal",
+      metadata: %{count: count, reason: reason_text(reason)}
+    })
+  end
+
   @doc "An agent-originated call to the app's /api/agent routes."
   def api_call(user_id, controller, action, status) do
     emit(%{

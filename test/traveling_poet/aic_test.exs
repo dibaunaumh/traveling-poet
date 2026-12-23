@@ -123,6 +123,28 @@ defmodule TravelingPoet.AiCTest do
     refute Map.has_key?(ev["metadata"] || %{}, "supply")
   end
 
+  # Tagging runs after the poet's tool call succeeded, so its failure must be
+  # an event of its own: in 2026-12 it failed for three weeks as log lines only.
+  test "a Guide tagging failure is an error on the poet's branch, with only a short reason", %{
+    poet: poet
+  } do
+    AiC.guide_failed(poet.id, "places", 3, {:http, 404})
+
+    [ev] = sent()
+    assert ev["type"] == "error" and ev["verb"] == "tag_places"
+    assert ev["actor"]["kind"] == "agent" and ev["actor"]["id"] == "poet-#{poet.id}"
+    assert ev["recipient"]["id"] == "guide"
+    assert ev["body"]["text"] == "3 places not tagged: http 404"
+    assert ev["metadata"] == %{"count" => 3, "reason" => "http 404"}
+  end
+
+  test "a tagging failure with no poet is still told, as the Guide's own" do
+    AiC.guide_failed(nil, "topics", 1, "no usable answer")
+
+    [ev] = sent()
+    assert ev["type"] == "error" and ev["actor"]["kind"] == "service"
+  end
+
   # The usage row a stored drawing leaves (MediaApiController): the drawing is
   # counted on generate_drawing, so this one names no supply, and Usage's
   # per-kind estimate stays in the app's own ledger.
