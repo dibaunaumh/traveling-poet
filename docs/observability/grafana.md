@@ -116,3 +116,22 @@ token.
 | `OTEL_SERVICE_NAME` | `traveling-poet` | service name on traces |
 | `DEPLOY_ENV` | `prod` | `deployment_environment` label on logs and traces |
 | `LOKI_APP_LOG_LEVEL` | `warning` | lowest app log level copied to Loki. Kept high because app logs can quote what a reader sent, and Grafana Cloud is a third party |
+
+## Fly resources
+
+**Traveling Poet · Fly resources** shows what Fly measures, not the app:
+machines (CPU by mode against the shared-CPU baseline, burst credits and
+throttling, load, memory, swap, network, disk, open files), the proxy
+(requests by status, response time, concurrency, proxy errors), how full each
+volume is, and the SQLite database beside them (queries per table, query time,
+pool wait, from the app's Ecto metrics, and database errors from Loki).
+
+Fly serves these from a Prometheus endpoint per organization. Add it in
+Grafana as a Prometheus data source whose name starts with `Fly ` (the
+dashboard picks it by that name, so another org is one more data source):
+URL `https://api.fly.io/prometheus/<org>` and a custom header
+`Authorization: FlyV1 <token>`, from `fly tokens create readonly <org>`.
+Until then that dashboard is empty and the others are unaffected.
+
+Not on it: the Tigris bucket (Tigris has no metrics endpoint) and the SQLite
+file's own size (the volume's use is the nearest measure).

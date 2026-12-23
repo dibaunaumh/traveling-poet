@@ -1,0 +1,2346 @@
+{
+  "uid": "tpoet-fly",
+  "title": "Traveling Poet \u00b7 Fly resources",
+  "description": "The app's Fly machines, proxy, volumes and SQLite database, as Fly measures them.",
+  "tags": [
+    "traveling-poet"
+  ],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Traveling Poet",
+      "type": "dashboards",
+      "tags": [
+        "traveling-poet"
+      ],
+      "asDropdown": false,
+      "includeVars": false,
+      "keepTime": true
+    },
+    {
+      "title": "Same data in Alice-in-Context",
+      "type": "link",
+      "url": "https://alice-in-context-dev.fly.dev/feed?org=tpoet",
+      "targetBlank": true,
+      "icon": "external link",
+      "tooltip": "The forest, the stairs and the feed, from the same events"
+    },
+    {
+      "title": "Fly's own dashboard",
+      "type": "link",
+      "url": "https://fly.io/apps/traveling-poet-dev/monitoring",
+      "targetBlank": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "fly",
+        "label": "Fly org",
+        "type": "datasource",
+        "query": "prometheus",
+        "regex": "/^Fly /",
+        "current": {},
+        "hide": 0
+      },
+      {
+        "name": "metrics",
+        "label": "App metrics",
+        "type": "datasource",
+        "query": "prometheus",
+        "regex": "/^grafanacloud-.*-prom$/",
+        "hide": 2,
+        "current": {}
+      },
+      {
+        "name": "loki",
+        "label": "Logs",
+        "type": "datasource",
+        "query": "loki",
+        "regex": "/^grafanacloud-.*-logs$/",
+        "hide": 2,
+        "current": {}
+      },
+      {
+        "name": "app",
+        "label": "App",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${fly}"
+        },
+        "query": {
+          "query": "label_values(fly_instance_up, app)",
+          "refId": "app"
+        },
+        "definition": "label_values(fly_instance_up, app)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "allValue": ".*",
+        "sort": 1
+      },
+      {
+        "name": "instance",
+        "label": "Machine",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${fly}"
+        },
+        "query": {
+          "query": "label_values(fly_instance_up{app=~\"$app\"}, instance)",
+          "refId": "instance"
+        },
+        "definition": "label_values(fly_instance_up{app=~\"$app\"}, instance)",
+        "refresh": 2,
+        "includeAll": true,
+        "multi": true,
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "allValue": ".*",
+        "sort": 1
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "panels": [
+    {
+      "type": "row",
+      "title": "Servers",
+      "id": 1,
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "stat",
+      "title": "Machines running",
+      "id": 2,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(fly_instance_up{app=~\"$app\", instance=~\"$instance\"})",
+          "legendFormat": "__auto"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "stat",
+      "title": "CPUs",
+      "id": 3,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Virtual CPUs across the selected machines.",
+      "gridPos": {
+        "x": 3,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "count(count by (instance, cpu_id) (fly_instance_cpu{app=~\"$app\", instance=~\"$instance\"}))",
+          "legendFormat": "__auto"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "stat",
+      "title": "CPU baseline",
+      "id": 4,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "A shared CPU may run at this share of a core indefinitely; above it, the machine spends burst credits and is throttled when they run out.",
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "max(fly_instance_cpu_baseline{app=~\"$app\", instance=~\"$instance\"}) * 100",
+          "legendFormat": "__auto"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Memory",
+      "id": 5,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 9,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(fly_instance_memory_mem_total{app=~\"$app\", instance=~\"$instance\"})",
+          "legendFormat": "__auto"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "stat",
+      "title": "CPU busy",
+      "id": 6,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Share of all cores busy (user, system, steal, iowait...) over the last few minutes.",
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(rate(fly_instance_cpu{app=~\"$app\", instance=~\"$instance\", mode!~\"idle|guest|guest_nice\"}[$__rate_interval])) / count(fly_instance_cpu{app=~\"$app\", instance=~\"$instance\", mode=\"idle\"})",
+          "legendFormat": "__auto"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 50
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Burst credits left",
+      "id": 7,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Seconds of a full core the machine may still burst above its baseline. At 0 it is throttled to the baseline.",
+      "gridPos": {
+        "x": 15,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "min(fly_instance_cpu_balance{app=~\"$app\", instance=~\"$instance\"}) / 100",
+          "legendFormat": "__auto"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 60
+              },
+              {
+                "color": "green",
+                "value": 300
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Memory used",
+      "id": 8,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "100 * (1 - sum(fly_instance_memory_mem_available{app=~\"$app\", instance=~\"$instance\"}) / sum(fly_instance_memory_mem_total{app=~\"$app\", instance=~\"$instance\"}))",
+          "legendFormat": "__auto"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Uptime",
+      "id": 9,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Time since the most recent machine (re)start: a deploy or a crash resets it.",
+      "gridPos": {
+        "x": 21,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "min(fly_instance_uptime_seconds{app=~\"$app\", instance=~\"$instance\"})",
+          "legendFormat": "__auto"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "CPU by mode (% of all cores)",
+      "id": 10,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "steal = time the host gave to other machines; iowait = waiting on disk.",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum by (mode) (rate(fly_instance_cpu{app=~\"$app\", instance=~\"$instance\", mode!~\"idle|guest|guest_nice\"}[$__rate_interval])) / scalar(count(fly_instance_cpu{app=~\"$app\", instance=~\"$instance\", mode=\"idle\"}))",
+          "legendFormat": "{{mode}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "max(fly_instance_cpu_baseline{app=~\"$app\", instance=~\"$instance\"}) * 100",
+          "legendFormat": "baseline"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "custom": {
+            "fillOpacity": 25,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "baseline"
+            },
+            "properties": [
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "mode": "none"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Burst credits and throttling",
+      "id": 11,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Credits fall while the CPU runs above its baseline. Throttling starts when they reach zero.",
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "fly_instance_cpu_balance{app=~\"$app\", instance=~\"$instance\"} / 100",
+          "legendFormat": "credits left {{instance}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "rate(fly_instance_cpu_throttle{app=~\"$app\", instance=~\"$instance\"}[$__rate_interval])",
+          "legendFormat": "throttled {{instance}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "throttled {{instance}}"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Load average",
+      "id": 12,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Runnable tasks; above the CPU count, work is queuing.",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "max by (minutes) (fly_instance_load_average{app=~\"$app\", instance=~\"$instance\"})",
+          "legendFormat": "{{minutes}} min"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Memory",
+      "id": 13,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(fly_instance_memory_mem_total{app=~\"$app\", instance=~\"$instance\"} - fly_instance_memory_mem_available{app=~\"$app\", instance=~\"$instance\"})",
+          "legendFormat": "used"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(fly_instance_memory_cached{app=~\"$app\", instance=~\"$instance\"} + fly_instance_memory_buffers{app=~\"$app\", instance=~\"$instance\"})",
+          "legendFormat": "cache and buffers"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(fly_instance_memory_mem_free{app=~\"$app\", instance=~\"$instance\"})",
+          "legendFormat": "free"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(fly_instance_memory_mem_total{app=~\"$app\", instance=~\"$instance\"})",
+          "legendFormat": "total"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "total"
+            },
+            "properties": [
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "mode": "none"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Swap and memory pressure",
+      "id": 14,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Memory pressure is the share of time tasks waited for memory (last minute). Machines with no swap configured show 0 swap.",
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(fly_instance_memory_swap_total{app=~\"$app\", instance=~\"$instance\"} - fly_instance_memory_swap_free{app=~\"$app\", instance=~\"$instance\"})",
+          "legendFormat": "swap used"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "max(fly_instance_memory_pressure_some{app=~\"$app\", instance=~\"$instance\", pressure_duration=\"avg60\"})",
+          "legendFormat": "stalled on memory (some)"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "max(fly_instance_memory_pressure_full{app=~\"$app\", instance=~\"$instance\", pressure_duration=\"avg60\"})",
+          "legendFormat": "stalled on memory (full)"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "stalled on memory (some)"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "stalled on memory (full)"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Network",
+      "id": 15,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Out is drawn below the axis.",
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(rate(fly_instance_net_recv_bytes{app=~\"$app\", instance=~\"$instance\", device=\"eth0\"}[$__rate_interval]))",
+          "legendFormat": "in"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "-sum(rate(fly_instance_net_sent_bytes{app=~\"$app\", instance=~\"$instance\", device=\"eth0\"}[$__rate_interval]))",
+          "legendFormat": "out"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Disk I/O",
+      "id": 16,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Operations per second by disk; writes below the axis. The volume is one of the vd* devices.",
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum by (device) (rate(fly_instance_disk_reads_completed{app=~\"$app\", instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "reads {{device}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "-sum by (device) (rate(fly_instance_disk_writes_completed{app=~\"$app\", instance=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "writes {{device}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "iops",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Open files",
+      "id": 17,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 29,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(fly_instance_filefd_allocated{app=~\"$app\", instance=~\"$instance\"})",
+          "legendFormat": "open"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(fly_instance_filefd_maximum{app=~\"$app\", instance=~\"$instance\"})",
+          "legendFormat": "limit"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "limit"
+            },
+            "properties": [
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              },
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "mode": "none"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "row",
+      "title": "Traffic and errors",
+      "id": 18,
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Requests by status (Fly proxy)",
+      "id": 19,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Everything Fly's proxy answered for the app, by HTTP status.",
+      "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum by (status) (rate(fly_edge_http_responses_count{app=~\"$app\"}[$__rate_interval]))",
+          "legendFormat": "{{status}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "fillOpacity": 25,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^1..$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#B877D9"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^2..$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#73BF69"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^3..$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^4..$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^5..$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F2495C"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Response time (Fly proxy)",
+      "id": 20,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 12,
+        "y": 38,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(fly_edge_http_response_time_seconds_bucket{app=~\"$app\"}[$__rate_interval])))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(fly_edge_http_response_time_seconds_bucket{app=~\"$app\"}[$__rate_interval])))",
+          "legendFormat": "p95"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(fly_edge_http_response_time_seconds_bucket{app=~\"$app\"}[$__rate_interval])))",
+          "legendFormat": "p99"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Data through the proxy",
+      "id": 21,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Out is drawn below the axis.",
+      "gridPos": {
+        "x": 0,
+        "y": 46,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(rate(fly_edge_data_in{app=~\"$app\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "in"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "-sum(rate(fly_edge_data_out{app=~\"$app\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "out"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Concurrent requests",
+      "id": 22,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Requests the app was handling at once (peak per interval), against the soft and hard limits in fly.toml.",
+      "gridPos": {
+        "x": 8,
+        "y": 46,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(max_over_time(fly_app_concurrency{app=~\"$app\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "in flight"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Proxy errors and connection limits",
+      "id": 23,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "Counts per interval. Proxy errors include the app refusing connections (for example while it restarts); hard limit reached means requests were queued or refused.",
+      "gridPos": {
+        "x": 16,
+        "y": 46,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(increase(fly_edge_error_count{app=~\"$app\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "proxy errors"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(increase(fly_edge_tls_handshake_errors{app=~\"$app\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "TLS handshake errors"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(increase(fly_app_hard_limit_reached_count{app=~\"$app\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "hard limit reached"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "sum(increase(fly_app_soft_limit_reached_count{app=~\"$app\"}[$__rate_interval])) or vector(0)",
+          "legendFormat": "soft limit reached"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never",
+            "axisSoftMax": 1
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "proxy errors"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "TLS handshake errors"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "hard limit reached"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "soft limit reached"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "App log: errors and warnings per minute",
+      "id": 24,
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "description": "Traveling Poet's own log lines at warning and above, from Loki.",
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          },
+          "expr": "sum by (level) (count_over_time({service_name=\"traveling-poet\", stream=\"app\"} [1m]))",
+          "legendFormat": "{{level}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 25,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "logs",
+      "title": "App log: latest errors and warnings",
+      "id": 25,
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 54
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          },
+          "expr": "{service_name=\"traveling-poet\", stream=\"app\"} | json | line_format \"{{.module}}  {{.msg}}\""
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true
+      }
+    },
+    {
+      "type": "row",
+      "title": "Volumes and disks",
+      "id": 26,
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 62,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "bargauge",
+      "title": "How full",
+      "id": 27,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "machine disk is the machine's own root disk (wiped on redeploy); the other mounts are volumes, which persist.",
+      "gridPos": {
+        "h": 7,
+        "w": 8,
+        "x": 0,
+        "y": 63
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "label_replace(100 * (1 - fly_instance_filesystem_blocks_avail{app=~\"$app\", instance=~\"$instance\"} / fly_instance_filesystem_blocks{app=~\"$app\", instance=~\"$instance\"}), \"mount\", \"machine disk\", \"mount\", \"/.fly-upper-layer\")",
+          "legendFormat": "{{mount}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 70
+              },
+              {
+                "color": "red",
+                "value": 85
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "table",
+      "title": "Size and use",
+      "id": 28,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 16,
+        "x": 8,
+        "y": 63
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "label_replace(fly_instance_filesystem_blocks{app=~\"$app\", instance=~\"$instance\"} * fly_instance_filesystem_block_size{app=~\"$app\", instance=~\"$instance\"}, \"mount\", \"machine disk\", \"mount\", \"/.fly-upper-layer\")",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "label_replace((fly_instance_filesystem_blocks{app=~\"$app\", instance=~\"$instance\"} - fly_instance_filesystem_blocks_free{app=~\"$app\", instance=~\"$instance\"}) * fly_instance_filesystem_block_size{app=~\"$app\", instance=~\"$instance\"}, \"mount\", \"machine disk\", \"mount\", \"/.fly-upper-layer\")",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "label_replace(fly_instance_filesystem_blocks_avail{app=~\"$app\", instance=~\"$instance\"} * fly_instance_filesystem_block_size{app=~\"$app\", instance=~\"$instance\"}, \"mount\", \"machine disk\", \"mount\", \"/.fly-upper-layer\")",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "host": true,
+              "region": true,
+              "__name__": true
+            },
+            "renameByName": {
+              "Value #A": "size",
+              "Value #B": "used",
+              "Value #C": "available",
+              "mount": "mount",
+              "instance": "machine",
+              "app": "app"
+            },
+            "indexByName": {
+              "app": 0,
+              "instance": 1,
+              "mount": 2,
+              "Value #A": 3,
+              "Value #B": 4,
+              "Value #C": 5
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Space used over time",
+      "id": 29,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${fly}"
+      },
+      "description": "",
+      "gridPos": {
+        "x": 0,
+        "y": 70,
+        "w": 24,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${fly}"
+          },
+          "expr": "label_replace((fly_instance_filesystem_blocks{app=~\"$app\", instance=~\"$instance\"} - fly_instance_filesystem_blocks_free{app=~\"$app\", instance=~\"$instance\"}) * fly_instance_filesystem_block_size{app=~\"$app\", instance=~\"$instance\"}, \"mount\", \"machine disk\", \"mount\", \"/.fly-upper-layer\")",
+          "legendFormat": "{{mount}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "row",
+      "title": "Database (SQLite on the volume)",
+      "id": 30,
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 77,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "title": "Queries per second, by table",
+      "id": 31,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${metrics}"
+      },
+      "description": "Every query the app made (SQLite has no separate transaction counter here). From the app's own metrics.",
+      "gridPos": {
+        "x": 0,
+        "y": 78,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "expr": "sum by (source) (rate(traveling_poet_prom_ex_ecto_repo_query_total_time_milliseconds_count[$__rate_interval]))",
+          "legendFormat": "{{source}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "qps",
+          "custom": {
+            "fillOpacity": 25,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Query time",
+      "id": 32,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${metrics}"
+      },
+      "description": "Mean time per query, and the share of queries over 50 ms and 250 ms (right axis). The app's histogram buckets are 10/50/250/2500 ms, too coarse for honest percentiles.",
+      "gridPos": {
+        "x": 12,
+        "y": 78,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "expr": "sum(rate(traveling_poet_prom_ex_ecto_repo_query_total_time_milliseconds_sum[$__rate_interval])) / sum(rate(traveling_poet_prom_ex_ecto_repo_query_total_time_milliseconds_count[$__rate_interval]))",
+          "legendFormat": "mean"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "expr": "100 * (1 - sum(rate(traveling_poet_prom_ex_ecto_repo_query_total_time_milliseconds_bucket{le=\"50.0\"}[$__rate_interval])) / sum(rate(traveling_poet_prom_ex_ecto_repo_query_total_time_milliseconds_count[$__rate_interval])))",
+          "legendFormat": "slower than 50 ms"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "expr": "100 * (1 - sum(rate(traveling_poet_prom_ex_ecto_repo_query_total_time_milliseconds_bucket{le=\"250.0\"}[$__rate_interval])) / sum(rate(traveling_poet_prom_ex_ecto_repo_query_total_time_milliseconds_count[$__rate_interval])))",
+          "legendFormat": "slower than 250 ms"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "slower than 50 ms"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "slower than 250 ms"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Waiting for a connection",
+      "id": 33,
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${metrics}"
+      },
+      "description": "Time a query waited for one of the pool's 5 connections, and the share that waited over 10 ms (right axis). Rising wait means the pool, or SQLite's single writer, is the bottleneck.",
+      "gridPos": {
+        "x": 0,
+        "y": 86,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "expr": "sum(rate(traveling_poet_prom_ex_ecto_repo_query_queue_time_milliseconds_sum[$__rate_interval])) / sum(rate(traveling_poet_prom_ex_ecto_repo_query_queue_time_milliseconds_count[$__rate_interval]))",
+          "legendFormat": "mean wait"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${metrics}"
+          },
+          "expr": "100 * (1 - sum(rate(traveling_poet_prom_ex_ecto_repo_query_queue_time_milliseconds_bucket{le=\"10.0\"}[$__rate_interval])) / sum(rate(traveling_poet_prom_ex_ecto_repo_query_queue_time_milliseconds_count[$__rate_interval])))",
+          "legendFormat": "waited over 10 ms"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "fillOpacity": 8,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "waited over 10 ms"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Database errors in the app log",
+      "id": 34,
+      "datasource": {
+        "type": "loki",
+        "uid": "${loki}"
+      },
+      "description": "App log lines that mention the database (locked database, connection or Ecto errors), per 5 minutes.",
+      "gridPos": {
+        "x": 12,
+        "y": 86,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${loki}"
+          },
+          "expr": "sum by (level) (count_over_time({service_name=\"traveling-poet\", stream=\"app\"} |~ \"(?i)sqlite|exqlite|database is locked|DBConnection|Ecto\" [5m]))",
+          "legendFormat": "{{level}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "fillOpacity": 25,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal"
+            },
+            "showPoints": "never"
+          },
+          "min": 0
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
