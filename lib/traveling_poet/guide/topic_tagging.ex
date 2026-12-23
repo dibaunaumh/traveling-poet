@@ -148,7 +148,7 @@ defmodule TravelingPoet.Guide.TopicTagging do
              end)}
 
         {:error, reason} ->
-          Logger.warning("TopicTagging: #{length(batch)} paragraphs failed: #{inspect(reason)}")
+          failed("paragraphs", entry.poet_id, length(batch), reason)
           {saved, seen}
       end
     end)
@@ -193,13 +193,13 @@ defmodule TravelingPoet.Guide.TopicTagging do
           # An answer with nothing usable in it leaves the rows untagged and
           # due for the next run; say so, or a batch goes quietly missing.
           if map_size(verdicts) == 0 do
-            Logger.warning("TopicTagging: no usable verdict for #{length(batch)} things")
+            failed(things(batch), poet_of(batch), length(batch), "no usable answer")
           end
 
           count + Enum.count(batch, &(verdicts[&1.id] && save_fun.(&1, verdicts[&1.id])))
 
         {:error, reason} ->
-          Logger.warning("TopicTagging: #{length(batch)} things failed: #{inspect(reason)}")
+          failed(things(batch), poet_of(batch), length(batch), reason)
           count
       end
     end)
@@ -236,6 +236,22 @@ defmodule TravelingPoet.Guide.TopicTagging do
   end
 
   defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)
+
+  # A batch left untagged: logged, and told to AiC as an error on the poet's
+  # branch. A failure here happens after the poet's tool call succeeded, so
+  # a warning alone let the Guide go three weeks untagged (2026-12) unseen.
+  defp failed(what, poet_id, count, reason) do
+    Logger.warning("TopicTagging: #{count} #{what} failed: #{inspect(reason)}")
+    TravelingPoet.AiC.guide_failed(poet_id, what, count, reason)
+  end
+
+  # A live batch is one entry's (or one topic's), so one poet; a backfill
+  # batch can span poets and is told under its first.
+  defp poet_of([%{poet_id: poet_id} | _]), do: poet_id
+  defp poet_of(_), do: nil
+
+  defp things([%Topic{} | _]), do: "topics"
+  defp things(_), do: "finds"
 
   # What the excursion was about helps: "Atlas Fractured" alone says little.
   defp find_row(%Find{} = f) do
@@ -280,7 +296,7 @@ defmodule TravelingPoet.Guide.TopicTagging do
           count + save(batch, verdicts)
 
         {:error, reason} ->
-          Logger.warning("TopicTagging: a batch of #{length(batch)} failed: #{inspect(reason)}")
+          failed("places", poet_of(batch), length(batch), reason)
           count
       end
     end)
