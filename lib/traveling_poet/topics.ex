@@ -472,8 +472,11 @@ defmodule TravelingPoet.Topics do
   name no excursion.
   """
   def link_entry(%Entry{} = entry, params) do
-    excursion_id = to_int(params["excursion_id"])
-    topic_id = to_int(params["topic_id"])
+    # Poet 39, 2026-12-27: on a plain stay day the model sent
+    # `"excursion_id" => 0` six times running and was told each time that
+    # the excursion was unknown. No row has id 0, so 0 means "none".
+    excursion_id = to_id(params["excursion_id"])
+    topic_id = to_id(params["topic_id"])
 
     cond do
       excursion_id ->
@@ -810,4 +813,12 @@ defmodule TravelingPoet.Topics do
   end
 
   defp to_int(_), do: nil
+
+  # A row id the model may have filled in with a placeholder: 0 or less is none.
+  defp to_id(value) do
+    case to_int(value) do
+      n when is_integer(n) and n > 0 -> n
+      _ -> nil
+    end
+  end
 end

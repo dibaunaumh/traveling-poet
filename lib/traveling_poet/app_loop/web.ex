@@ -161,7 +161,7 @@ defmodule TravelingPoet.AppLoop.Web do
 
   defp get(url, hops) do
     case Req.get(
-           url,
+           request_target(url),
            [
              redirect: false,
              retry: false,
@@ -190,6 +190,19 @@ defmodule TravelingPoet.AppLoop.Web do
         {:error, "unreachable: #{inspect(reason)}"}
     end
   end
+
+  @doc false
+  # Poets copy links as people read them (`/wiki/ゴールデン街`), and the HTTP
+  # client refuses a raw non-ASCII request target. Escape only bytes that
+  # can never appear in one, so an already-escaped `%E3%82` stays as it is.
+  # The host is left alone, and the fragment never goes on the wire.
+  def request_target(url) do
+    uri = URI.parse(url)
+    URI.to_string(%{uri | path: escape(uri.path), query: escape(uri.query), fragment: nil})
+  end
+
+  defp escape(nil), do: nil
+  defp escape(part), do: URI.encode(part, &(&1 > 32 and &1 < 127 and &1 not in ~c"\"<>\\^`{|}"))
 
   defp html?(resp) do
     case Req.Response.get_header(resp, "content-type") do
