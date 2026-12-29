@@ -121,6 +121,9 @@ defmodule TravelingPoet.ExcursionsTest do
       assert {:error, :unknown_topic} = Topics.link_entry(entry, %{"topic_id" => 999})
       assert {:error, :unknown_excursion} = Topics.link_entry(entry, %{"excursion_id" => 999})
       assert {:ok, nil} = Topics.link_entry(entry, %{})
+      # a placeholder 0 (or "0") is the model saying "none", not a wrong id
+      assert {:ok, nil} = Topics.link_entry(entry, %{"excursion_id" => 0})
+      assert {:ok, nil} = Topics.link_entry(entry, %{"excursion_id" => "0", "topic_id" => 0})
       assert Journal.get_entry!(entry.id).place_name == "Lisbon, Portugal"
     end
   end

@@ -86,6 +86,28 @@ defmodule TravelingPoet.AppLoopTest do
       assert {:error, "that host is not allowed"} = Web.fetch("http://a.example/")
     end
 
+    # 2026-12-26: two fetches of `/wiki/ゴールデン街` failed with
+    # invalid_request_target, so Japanese pages could not be read at all.
+    test "fetch escapes a non-ASCII path and leaves an escaped one alone" do
+      escaped = "/wiki/%E3%82%B4%E3%83%BC%E3%83%AB%E3%83%87%E3%83%B3%E8%A1%97"
+      test_pid = self()
+
+      Req.Test.stub(TravelingPoet.AppLoop, fn conn ->
+        send(test_pid, {:asked, conn.request_path, conn.query_string})
+        Plug.Conn.send_resp(conn, 200, "<p>Golden Gai</p>")
+      end)
+
+      assert {:ok, %{url: "https://ja.wikipedia.org/wiki/ゴールデン街", text: "Golden Gai"}} =
+               Web.fetch("https://ja.wikipedia.org/wiki/ゴールデン街")
+
+      assert_received {:asked, ^escaped, ""}
+
+      assert {:ok, _} = Web.fetch("https://ja.wikipedia.org" <> escaped <> "?a=b%20c#top")
+      assert_received {:asked, ^escaped, "a=b%20c"}
+
+      assert Web.request_target("https://x.example/a b?q=ä") == "https://x.example/a%20b?q=%C3%A4"
+    end
+
     # Beatrix, 2026-12-09: a gzip body with no content-encoding reached the
     # text regexes as raw bytes and the crash ended her run.
     test "fetch reads an unannounced gzip body and a page that is not UTF-8" do
@@ -956,6 +978,18 @@ defmodule TravelingPoet.AppLoopTest do
                TravelingPoet.AppLoop.Memory.remember(poet.id, @date, "one more")
 
       assert error =~ "Forget one"
+    end
+
+    test "a note that is too long says how long a note may be" do
+      poet = poet_fixture(agent_user_fixture())
+      max = TravelingPoet.AppLoop.Note.max_length()
+      long = String.duplicate("a", max + 20)
+
+      assert {422, %{"error" => error}} =
+               TravelingPoet.AppLoop.Memory.remember(poet.id, @date, long)
+
+      assert error =~ "at most #{max} characters and this one has #{max + 20}"
+      refute error =~ "%{"
     end
 
     test "a shadow run starts from the memory as it stood when the sprite's run began" do

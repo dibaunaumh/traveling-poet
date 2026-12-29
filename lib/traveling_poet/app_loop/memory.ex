@@ -379,13 +379,31 @@ defmodule TravelingPoet.AppLoop.Memory do
           {200, %{"ok" => true, "note_id" => n.id}}
 
         {:error, cs} ->
-          {422,
-           %{"error" => "not kept: #{inspect(Ecto.Changeset.traverse_errors(cs, &elem(&1, 0)))}"}}
+          {422, %{"error" => not_kept(cs, note)}}
       end
     end
   end
 
   def remember(_poet_id, _date, _note), do: {422, %{"error" => "note is required"}}
+
+  # 2026-12-26: two poets were told "should be at most %{count} character(s)"
+  # with the number never filled in, so they could not tell how far to cut.
+  defp not_kept(cs, note) do
+    if Keyword.has_key?(cs.errors, :body) and String.length(note) > Note.max_length() do
+      "Not kept: a note holds at most #{Note.max_length()} characters and this one has " <>
+        "#{String.length(note)}. Keep only the one thing worth remembering and try again."
+    else
+      errors =
+        Ecto.Changeset.traverse_errors(cs, fn {msg, opts} ->
+          Enum.reduce(opts, msg, fn {k, v}, acc ->
+            String.replace(acc, "%{#{k}}", to_string(v))
+          end)
+        end)
+
+      "Not kept: " <>
+        Enum.map_join(errors, "; ", fn {field, msgs} -> "#{field} #{Enum.join(msgs, ", ")}" end)
+    end
+  end
 
   @doc "The `forget` tool: marks one of this poet's notes forgotten from `date` on."
   def forget(poet_id, date, id) do
